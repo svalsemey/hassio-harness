@@ -1,0 +1,26 @@
+name: Requirements
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/requirements.yml
+      - custom_components/{{ domain }}/manifest.json
+  schedule:
+    - cron: "11 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ '{{ github.workflow }}' }}-${{ '{{ github.ref }}' }}
+  cancel-in-progress: true
+
+jobs:
+  requirements:
+    name: Requirements
+    permissions:
+      contents: read
+    uses: {{ harness }}/.github/workflows/requirements.yml@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
+    with:
+      domain: {{ domain }}
+      module: {{ import_module }}

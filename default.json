@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate configuration of the Home Assistant integrations.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "minimumReleaseAge": "7 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"]
+  },
+  "packageRules": [
+    {
+      "description": "pytest-homeassistant follows the minimum supported Home Assistant version set in hacs.json: only its patch releases are proposed, and it is raised by hand with that minimum version.",
+      "matchPackageNames": ["pytest-homeassistant"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "These packages are tested at the version pinned by the package constraints of the minimum supported Home Assistant version: they are raised by hand with it.",
+      "matchManagers": ["pip_requirements"],
+      "matchPackageNames": ["/^(av|ha-ffmpeg|numpy|pyturbojpeg)$/i"],
+      "enabled": false
+    },
+    {
+      "description": "The tests run on the Python version of Home Assistant, not on the latest one.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "The Copier update moves the reusable workflows together with the managed files, without the delay meant for third-party packages.",
+      "matchPackageNames": ["/(^|/)svalsemey/hassio-harness(\\.git)?$/"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "The digests of the reusable workflows are written by the Copier update.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["/^svalsemey/hassio-harness(/|$)/"],
+      "enabled": false
+    }
+  ]
+}

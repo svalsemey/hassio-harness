@@ -1,0 +1,85 @@
+name: CI
+
+# Checks of the harness itself: its scripts, its workflows and a project
+# generated from its template.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "29 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Scripts, template and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          enable-cache: false
+      - name: Install the requirements
+        run: |
+          uv pip install --require-hashes --requirement requirements_security.txt
+          uv pip install --requirement requirements_test.txt
+      - name: Check typing
+        run: mypy
+      - name: Run the tests
+        run: pytest
+      - name: Scan the scripts with Bandit
+        run: bandit --recursive scripts --severity-level medium --confidence-level medium
+      - name: Scan the workflows with zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity medium --format github .github
+
+  project:
+    name: Generated project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          enable-cache: false
+      - name: Generate a project
+        run: >-
+          uvx --from "$(grep '^copier==' requirements_test.txt)" copier copy
+          --defaults --vcs-ref HEAD --data domain=demo_device . "${RUNNER_TEMP}/project"
+      - name: Install its test requirements
+        run: |
+          requirements="${RUNNER_TEMP}/project/requirements_test.txt"
+          uv pip install --requirement "${requirements}"
+          python scripts/filter_constraints.py "${requirements}" > "${RUNNER_TEMP}/constraints.txt"
+          uv pip install --requirement "${requirements}" --constraint "${RUNNER_TEMP}/constraints.txt"
+      - name: Check its typing and run its tests
+        working-directory: ${{ runner.temp }}/project
+        run: |
+          mypy
+          pytest --cov

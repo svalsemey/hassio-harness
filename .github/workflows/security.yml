@@ -1,0 +1,128 @@
+name: Security (reusable)
+
+# Security analysis of an integration: known vulnerabilities of its runtime
+# dependencies, flaws of its code and of its workflows.
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the integration, folder name under custom_components
+        required: true
+        type: string
+      python-version:
+        description: Python version, which follows the one Home Assistant runs on
+        default: "3.14"
+        type: string
+      ignored-vulnerabilities:
+        description: Space-separated identifiers of vulnerabilities assessed as harmless
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ inputs.python-version }}
+          activate-environment: true
+          enable-cache: false
+      - name: Install the security tools
+        run: uv pip install --require-hashes --requirement .harness/requirements_security.txt
+      - name: Audit the runtime dependencies
+        env:
+          DOMAIN: ${{ inputs.domain }}
+          IGNORED: ${{ inputs.ignored-vulnerabilities }}
+          PYTHON_VERSION: ${{ inputs.python-version }}
+        run: |
+          read -ra ignored <<< "${IGNORED}"
+          python .harness/scripts/audit_requirements.py "${DOMAIN}" \
+            --python-version "${PYTHON_VERSION}" --ignore "${ignored[@]}"
+
+  code:
+    name: Code and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ inputs.python-version }}
+          activate-environment: true
+          enable-cache: false
+      - name: Install the security tools
+        run: uv pip install --require-hashes --requirement .harness/requirements_security.txt
+      - name: Scan the code with Bandit
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: >-
+          bandit --recursive "custom_components/${DOMAIN}"
+          --severity-level medium --confidence-level medium
+      - name: Scan the workflows with zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity medium --format github .github
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths:
+              - .github
+              - custom_components
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

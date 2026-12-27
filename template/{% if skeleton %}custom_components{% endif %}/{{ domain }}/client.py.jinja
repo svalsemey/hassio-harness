@@ -1,0 +1,50 @@
+"""Client of the {{ name }} device, independent from Home Assistant."""
+
+from asyncio import timeout
+from dataclasses import dataclass
+from typing import Final
+
+from aiohttp import ClientError, ClientSession
+from yarl import URL
+
+_TIMEOUT_S: Final = 10
+
+
+class {{ class_prefix }}Error(Exception):
+    """The device cannot be read."""
+
+
+@dataclass(frozen=True, slots=True)
+class {{ class_prefix }}Data:
+    """State of the device."""
+
+    serial: str
+    temperature: float
+
+
+class {{ class_prefix }}Client:
+    """Client reading the state of a device over HTTP."""
+
+    def __init__(self, session: ClientSession, host: str) -> None:
+        """Initialize the client."""
+        self._session = session
+        self._host = host
+
+    async def async_fetch(self) -> {{ class_prefix }}Data:
+        """Return the current state of the device."""
+        try:
+            async with (
+                timeout(_TIMEOUT_S),
+                self._session.get(
+                    URL.build(scheme="http", host=self._host, path="/api/status"),
+                    allow_redirects=False,
+                    raise_for_status=True,
+                ) as response,
+            ):
+                payload = await response.json()
+            return {{ class_prefix }}Data(
+                serial=str(payload["serial"]),
+                temperature=float(payload["temperature"]),
+            )
+        except (ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
+            raise {{ class_prefix }}Error(f"Cannot read {self._host}: {err}") from err

@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "host": "Hôte"
+        },
+        "data_description": {
+          "host": "Nom d’hôte ou adresse IP de l’appareil."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Échec de connexion"
+    },
+    "abort": {
+      "already_configured": "L’appareil est déjà configuré"
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Échec de la mise à jour de l’appareil : {error}"
+    }
+  }
+}

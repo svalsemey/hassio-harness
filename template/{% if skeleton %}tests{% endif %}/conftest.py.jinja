@@ -1,0 +1,32 @@
+"""Fixtures for the {{ name }} tests, whose device is simulated over HTTP."""
+
+from typing import Final
+
+from custom_components.{{ domain }}.const import DOMAIN
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+
+from homeassistant.const import CONF_HOST
+
+HOST: Final = "device.test"
+SERIAL: Final = "TEST0001"
+STATUS_URL: Final = f"http://{HOST}/api/status"
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Load the custom integrations in every test."""
+
+
+@pytest.fixture
+def entry() -> MockConfigEntry:
+    """Return the config entry of the simulated device."""
+    return MockConfigEntry(domain=DOMAIN, data={CONF_HOST: HOST}, unique_id=SERIAL)
+
+
+@pytest.fixture
+def device(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
+    """Simulate a device that answers."""
+    aioclient_mock.get(STATUS_URL, json={"serial": SERIAL, "temperature": 21.5})
+    return aioclient_mock

@@ -1,0 +1,5 @@
+# Requirements of the tests of the harness itself.
+copier==9.19.3
+mypy==2.5.0
+pytest==9.2.0
+types-PyYAML==6.0.12.20261226

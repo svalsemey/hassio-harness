@@ -1,0 +1,52 @@
+name: Release (reusable)
+
+# Publication of the HACS archive of an integration on the release of a tag.
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the integration, folder name under custom_components
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Check the versions and build the archive
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: |
+          python3 .harness/scripts/build_release.py "${DOMAIN}" "${GITHUB_REF_NAME}" --output dist
+          sha256sum "dist/${DOMAIN}.zip"
+      # A release published by hand from GitHub keeps its notes: only its
+      # archive is added. A tag with a suffix (v1.2.3-beta.1) is a pre-release.
+      - name: Publish the archive
+        env:
+          DOMAIN: ${{ inputs.domain }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--verify-tag --title "${GITHUB_REF_NAME}" --notes "")
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then options+=(--prerelease); fi
+          gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1 ||
+            gh release create "${GITHUB_REF_NAME}" "${options[@]}"
+          gh release upload "${GITHUB_REF_NAME}" "dist/${DOMAIN}.zip" --clobber

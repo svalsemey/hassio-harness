@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>svalsemey/hassio-harness"],
+  "pip-compile": {
+    "managerFilePatterns": ["/^requirements_security\\.txt$/"]
+  },
+  "pip_requirements": {
+    "managerFilePatterns": ["/^template/requirements_test\\.txt\\.jinja$/"]
+  },
+  "ignorePaths": ["template/custom_components/**"]
+}

@@ -1,0 +1,101 @@
+_min_copier_version: "9.5.0"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+# Owned by the integration: seeded in a new repository, never overwritten in an
+# existing one, and out of reach of the updates.
+_skip_if_exists:
+  - /.github/ISSUE_TEMPLATE
+  - /.gitignore
+  - /CONTRIBUTING.md
+  - /LICENSE
+  - /README.md
+  - /SECURITY.md
+  - /custom_components
+  - /hacs.json
+  - /requirements_test.txt
+  - /tests
+
+_exclude:
+  - copier.yml
+  - .git
+  - __pycache__
+  - "{% if _copier_operation == 'update' %}/.github/ISSUE_TEMPLATE{% endif %}"
+  - "{% if _copier_operation == 'update' %}/.gitignore{% endif %}"
+  - "{% if _copier_operation == 'update' %}/CONTRIBUTING.md{% endif %}"
+  - "{% if _copier_operation == 'update' %}/LICENSE{% endif %}"
+  - "{% if _copier_operation == 'update' %}/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' %}/SECURITY.md{% endif %}"
+  - "{% if _copier_operation == 'update' %}/custom_components{% endif %}"
+  - "{% if _copier_operation == 'update' %}/hacs.json{% endif %}"
+  - "{% if _copier_operation == 'update' or not run_tests %}/requirements_test.txt{% endif %}"
+  - "{% if _copier_operation == 'update' %}/tests{% endif %}"
+
+domain:
+  type: str
+  help: Domain of the integration (folder name under custom_components)
+  validator: >-
+    {% if not (domain | regex_search('^[a-z][a-z0-9_]*$')) %}
+    Use lowercase letters, digits and underscores, starting with a letter
+    {% endif %}
+
+name:
+  type: str
+  help: Name of the integration
+  default: "{{ domain | replace('_', ' ') | title }}"
+  validator: "{% if '\"' in name or '\\\\' in name %}Quotes and backslashes are not allowed{% endif %}"
+
+repository:
+  type: str
+  help: GitHub repository of the integration
+  default: "svalsemey/hassio-{{ domain | replace('_', '-') }}"
+  validator: >-
+    {% if not (repository | regex_search('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')) %}
+    Use the owner/name form
+    {% endif %}
+
+skeleton:
+  type: bool
+  help: Generate the starter integration and its tests (new repositories only)
+  default: true
+
+home_assistant:
+  type: str
+  help: Minimum supported Home Assistant version, seeded in hacs.json and in the test requirements
+  default: "2026.12.3"
+  when: "{{ skeleton }}"
+  validator: >-
+    {% if not (home_assistant | regex_search('^[0-9]{4}[.][0-9]{1,2}[.][0-9]+$')) %}
+    Use a full version such as 2026.12.3
+    {% endif %}
+
+run_tests:
+  type: bool
+  help: Does the repository have tests?
+  default: true
+
+coverage:
+  type: int
+  help: Minimum coverage of the tests, in percent
+  default: 95
+  when: "{{ run_tests }}"
+  validator: "{% if not 0 <= coverage <= 100 %}Use a percentage{% endif %}"
+
+import_module:
+  type: str
+  help: Module imported inside the Home Assistant images, which reaches the requirements
+  default: coordinator
+  validator: >-
+    {% if not (import_module | regex_search('^[a-z_][a-z0-9_.]*$')) %}
+    Use a module path such as coordinator
+    {% endif %}
+
+class_prefix:
+  type: str
+  default: "{{ domain | replace('_', ' ') | title | replace(' ', '') }}"
+  when: false
+
+harness:
+  type: str
+  default: svalsemey/hassio-harness
+  when: false

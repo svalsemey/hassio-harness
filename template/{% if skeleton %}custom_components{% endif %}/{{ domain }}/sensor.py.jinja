@@ -1,0 +1,79 @@
+"""Sensors of the {{ name }} integration."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Final, override
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .client import {{ class_prefix }}Data
+from .const import DOMAIN
+from .coordinator import {{ class_prefix }}ConfigEntry, {{ class_prefix }}Coordinator
+
+PARALLEL_UPDATES: Final = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class {{ class_prefix }}SensorDescription(SensorEntityDescription):
+    """Description of a sensor and of the value it shows."""
+
+    value: Callable[[{{ class_prefix }}Data], float]
+
+
+_SENSORS: Final = (
+    {{ class_prefix }}SensorDescription(
+        key="temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda data: data.temperature,
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: {{ class_prefix }}ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the sensors of a device."""
+    async_add_entities(
+        {{ class_prefix }}Sensor(entry.runtime_data, description) for description in _SENSORS
+    )
+
+
+class {{ class_prefix }}Sensor(CoordinatorEntity[{{ class_prefix }}Coordinator], SensorEntity):
+    """Sensor showing a value of the device."""
+
+    _attr_has_entity_name = True
+    entity_description: {{ class_prefix }}SensorDescription
+
+    def __init__(
+        self,
+        coordinator: {{ class_prefix }}Coordinator,
+        description: {{ class_prefix }}SensorDescription,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        serial = coordinator.data.serial
+        self._attr_unique_id = f"{serial}_{description.key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, serial)}, name="{{ name }}", serial_number=serial
+        )
+
+    @property
+    @override
+    def native_value(self) -> float:
+        """Return the value of the sensor."""
+        return self.entity_description.value(self.coordinator.data)

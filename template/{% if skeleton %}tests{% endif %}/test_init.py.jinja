@@ -1,0 +1,33 @@
+"""Tests of the setup of the integration and of its sensors."""
+
+from aiohttp import ClientError
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+
+from .conftest import STATUS_URL
+
+
+@pytest.mark.usefixtures("device")
+async def test_setup_and_unload(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """The entry shows the state of the device, then unloads."""
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [state.state for state in hass.states.async_all("sensor")] == ["21.5"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_setup_retry(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The setup is tried again later when the device does not answer."""
+    aioclient_mock.get(STATUS_URL, exc=ClientError())
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY

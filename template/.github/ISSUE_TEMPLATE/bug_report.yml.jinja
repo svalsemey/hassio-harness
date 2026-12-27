@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a problem with the {{ name }} integration.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and found no report of this problem.
+          required: true
+        - label: I am running the latest release of the integration.
+          required: true
+        - label: I removed credentials and personal data from the attached files.
+          required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "{{ home_assistant }}"
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem, what you expected instead and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug logs
+      description: |
+        Enable debug logging from the menu of the entry, reproduce the problem, then disable it to download the log.
+      render: text

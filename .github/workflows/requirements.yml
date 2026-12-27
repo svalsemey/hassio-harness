@@ -1,0 +1,60 @@
+name: Requirements (reusable)
+
+# Installation of the requirements of an integration and import of the
+# integration inside the official Home Assistant images.
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the integration, folder name under custom_components
+        required: true
+        type: string
+      module:
+        description: Module of the integration to import, which reaches its requirements
+        default: coordinator
+        type: string
+
+permissions: {}
+
+jobs:
+  install:
+    name: ${{ matrix.ha }} / ${{ matrix.runner.arch }}
+    runs-on: ${{ matrix.runner.label }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        ha: [stable, beta]
+        runner:
+          - { arch: amd64, label: ubuntu-24.04 }
+          - { arch: arm64, label: ubuntu-24.04-arm }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extract the requirements from the manifest
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: jq -r '.requirements // [] | .[]' "custom_components/${DOMAIN}/manifest.json" > "${RUNNER_TEMP}/requirements.txt"
+      - name: Install and import inside the official Home Assistant image
+        env:
+          HA: ${{ matrix.ha }}
+          MODULE: custom_components.${{ inputs.domain }}.${{ inputs.module }}
+        run: |
+          docker run --rm --env MODULE \
+            --volume "${RUNNER_TEMP}/requirements.txt:/tmp/requirements.txt:ro" \
+            --volume "${PWD}/custom_components:/config/custom_components:ro" \
+            --workdir /config --entrypoint sh \
+            "ghcr.io/home-assistant/home-assistant:${HA}" -euc '
+              python3 --version
+              if [ -s /tmp/requirements.txt ]; then
+                python3 -m uv pip install --index-strategy unsafe-first-match --upgrade \
+                  --constraint /usr/src/homeassistant/homeassistant/package_constraints.txt \
+                  --requirement /tmp/requirements.txt
+              fi
+              python3 -c "import importlib, os; importlib.import_module(os.environ[\"MODULE\"])"
+            '

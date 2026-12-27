@@ -1,0 +1,28 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ '{{ github.workflow }}' }}-${{ '{{ github.ref }}' }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    permissions:
+      contents: read
+    uses: {{ harness }}/.github/workflows/validate.yml@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
+    with:
+      domain: {{ domain }}
+{%- if not run_tests %}
+      run-tests: false
+{%- endif %}

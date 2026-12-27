@@ -1,0 +1,112 @@
+name: Validate (reusable)
+
+# Validation of an integration: hassfest, HACS, JSON files, typing and tests.
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        description: Domain of the integration, folder name under custom_components
+        required: true
+        type: string
+      python-version:
+        description: Python version, which follows the one Home Assistant runs on
+        default: "3.14"
+        type: string
+      run-tests:
+        description: Whether the repository has tests to run
+        default: true
+        type: boolean
+      pytest-args:
+        description: Arguments of pytest
+        default: --cov --cov-report=term-missing
+        type: string
+
+permissions: {}
+
+jobs:
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run hassfest
+        uses: home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
+
+  hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the HACS action
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: integration
+
+  json:
+    name: JSON files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse the JSON files of the integration
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: find hacs.json "custom_components/${DOMAIN}" -name '*.json' -print0 | xargs -0 -n1 jq empty
+
+  tests:
+    name: Tests
+    if: inputs.run-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ inputs.python-version }}
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements_test.txt
+      # Home Assistant only runs with the versions of its package constraints:
+      # the second pass brings the transitive dependencies back to them.
+      - name: Install the test requirements
+        run: |
+          uv pip install --requirement requirements_test.txt
+          python .harness/scripts/filter_constraints.py requirements_test.txt > "${RUNNER_TEMP}/constraints.txt"
+          uv pip install --requirement requirements_test.txt --constraint "${RUNNER_TEMP}/constraints.txt"
+      - name: Check typing
+        run: mypy
+      - name: Run the tests
+        env:
+          PYTEST_ADDOPTS: ${{ inputs.pytest-args }}
+        run: pytest

@@ -1,1 +1,90 @@
 # hassio-harness
+
+Shared harness of my Home Assistant integrations. One repository holds what they
+have in common, in three layers:
+
+| Layer | Files | How a change reaches the integrations |
+| --- | --- | --- |
+| Reusable workflows | `.github/workflows` | Copier update, which moves their pinned commit |
+| Copier template | `copier.yml`, `template` | Copier update, proposed by Renovate |
+| Renovate preset | `default.json` | At the next Renovate run |
+
+A release of the harness is a `vX.Y.Z` tag. Renovate then opens one pull request
+per integration, with the managed files and the commit of the workflows.
+
+## Workflows
+
+| Workflow | Content |
+| --- | --- |
+| Validate | hassfest, HACS, JSON files, mypy, pytest with coverage |
+| Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
+| Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
+| Release | Check of the versions, HACS archive published on the release of the tag |
+
+The tests run on the Python version of Home Assistant, with the package versions
+it pins. A package pinned in `requirements_test.txt` keeps the version given there.
+
+### Security
+
+The audit resolves the requirements of `manifest.json` with their transitive
+dependencies, under the constraints of the minimum and of the latest stable Home
+Assistant versions, then queries [OSV](https://osv.dev). It checks the highest
+versions and the lowest ones the manifest accepts, since Home Assistant keeps an
+installed package that satisfies the manifest.
+
+- *to fix* fails the job: raise the lower bound in `manifest.json`.
+- *pinned by Home Assistant* is only reported: the integration cannot change it.
+
+A vulnerability assessed as harmless is ignored in `security.yml`:
+
+```yaml
+    with:
+      domain: my_domain
+      ignored-vulnerabilities: PYSEC-2026-0001 CVE-2026-0002
+```
+
+A Bandit finding assessed as harmless takes a `# nosec B104` comment, followed by
+its reason. Test dependencies are not audited, as they never reach a user;
+Renovate still proposes their security fixes.
+
+Settings to check once in each repository, under Advanced Security: secret
+scanning and push protection enabled, Dependabot alerts enabled for Renovate, and
+the CodeQL default setup disabled, as it conflicts with this workflow.
+
+## New integration
+
+```shell
+uvx copier copy https://github.com/svalsemey/hassio-harness.git my-integration
+```
+
+The starter integration polls a device over HTTP, and comes with its tests. Keep
+the full address: Renovate does not follow the `gh:` shortcut of Copier.
+
+## Existing integration
+
+From a clean clone:
+
+```shell
+uvx copier copy --overwrite --data skeleton=false https://github.com/svalsemey/hassio-harness.git .
+git diff
+```
+
+The first copy replaces the managed files: the workflows, `renovate.json`,
+`pyproject.toml` and `FUNDING.yml`. Restore the additions specific to the
+integration (extra jobs, mypy overrides, coverage threshold) before committing:
+the later updates keep them. The files owned by the integration are left alone.
+
+The checks take new names, such as `Validate / hassfest`: update the required
+checks of the branch rules.
+
+## Development
+
+```shell
+uv venv .venv --python 3.14
+VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
+.venv/bin/mypy
+.venv/bin/pytest
+```
+
+`requirements_security.txt` is compiled from `requirements_security.in`, with the
+command written in its header.

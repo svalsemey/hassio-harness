@@ -20,7 +20,7 @@ per integration, with the managed files and the commit of the workflows.
 | Preview | mypy and pytest on the development version of Home Assistant |
 | Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
 | Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
-| Release | Check of the versions, HACS archive published on the release of the tag |
+| Release | Run by hand: check of the versions, HACS archive added to the draft release, then publication |
 
 ### Tests
 
@@ -49,7 +49,21 @@ first, then adapt the integration.
 
 It runs unreleased code, with a read-only token, no secret and no shared cache.
 
-### Security
+#### Release
+
+A release starts as a draft, as nothing can be added to an immutable release once
+it is published:
+
+1. Draft a release whose tag is `v` followed by the `version` of `manifest.json`,
+   write its notes, and save it as a draft.
+2. Run Release from the Actions tab, on the default branch.
+
+The workflow builds the archive, adds it to the draft, then publishes it, which
+creates the tag on the commit of the archive. It publishes nothing when the draft
+is missing or when the tag already exists. A version with a suffix, such as
+`1.2.3-beta.1`, is published as a pre-release.
+
+## Security
 
 The audit resolves the requirements of `manifest.json` with their transitive
 dependencies, under the constraints of the minimum and of the latest stable Home
@@ -76,7 +90,8 @@ Settings to check once in each repository, this one included, under Advanced
 Security: secret scanning and push protection enabled, private vulnerability
 reporting enabled, as `SECURITY.md` sends the reports there, Dependabot alerts
 enabled for Renovate, and the CodeQL default setup disabled, as it conflicts with
-this workflow.
+this workflow. In the general settings, release immutability is enabled: a
+published release keeps its tag and its files.
 
 ## New integration
 
@@ -146,7 +161,7 @@ VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
 .venv/bin/pytest
 ```
 
-The CI also scans the scripts with Bandit, the workflows with zizmor, and both
+The tests of the workflows need `bash` and `jq`. The CI also scans the scripts with Bandit, the workflows with zizmor, and both
 with CodeQL.
 
 `requirements_security.txt` is compiled from `requirements_security.in`, with the

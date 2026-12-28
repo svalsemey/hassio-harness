@@ -1,6 +1,6 @@
 name: Release (reusable)
 
-# Publication of the HACS archive of an integration on the release of a tag.
+# Publication of the draft release of an integration, with its HACS archive.
 
 on:
   workflow_call:
@@ -20,6 +20,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The tag of the release is created on the commit that is built.
+      - name: Check the branch
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error::A release is published from the default branch, not from ${GITHUB_REF_NAME}"
+          exit 1
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,21 +38,42 @@ jobs:
           path: .harness
           persist-credentials: false
       - name: Check the versions and build the archive
+        id: build
         env:
           DOMAIN: ${{ inputs.domain }}
         run: |
-          python3 .harness/scripts/build_release.py "${DOMAIN}" "${GITHUB_REF_NAME}" --output dist
+          tag="v$(jq --raw-output .version "custom_components/${DOMAIN}/manifest.json")"
+          python3 .harness/scripts/build_release.py "${DOMAIN}" "${tag}" --output dist
           sha256sum "dist/${DOMAIN}.zip"
-      # A release published by hand from GitHub keeps its notes: only its
-      # archive is added. A tag with a suffix (v1.2.3-beta.1) is a pre-release.
-      - name: Publish the archive
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+      # The draft saved by hand keeps its notes. It gets its archive before it is
+      # published, as an immutable release takes no file afterwards, and its tag
+      # is created on the commit of the archive. A version with a suffix
+      # (1.2.3-beta.1) is a pre-release.
+      - name: Publish the draft release with its archive
+        id: publish
         env:
           DOMAIN: ${{ inputs.domain }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
         run: |
-          options=(--verify-tag --title "${GITHUB_REF_NAME}" --notes "")
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then options+=(--prerelease); fi
-          gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1 ||
-            gh release create "${GITHUB_REF_NAME}" "${options[@]}"
-          gh release upload "${GITHUB_REF_NAME}" "dist/${DOMAIN}.zip" --clobber
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+          drafts="$(gh api "repos/${GH_REPO}/releases?per_page=100" \
+            --jq 'map(select(.tag_name == env.TAG) | .draft | tostring) | join(" ")')"
+          case "${drafts}" in
+            true) ;;
+            "") fail "No draft release for ${TAG}: save one, then run this workflow again" ;;
+            false) fail "The release ${TAG} is already published" ;;
+            *) fail "Several releases for ${TAG}: keep a single draft" ;;
+          esac
+          tags="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${TAG}" \
+            --jq 'map(select(.ref == "refs/tags/" + env.TAG)) | length')"
+          [[ "${tags}" == 0 ]] || fail "The tag ${TAG} already exists: the release has to create it"
+          options=(--target "${GITHUB_SHA}" --draft=false)
+          if [[ "${TAG}" == *-* ]]; then options+=(--prerelease); fi
+          gh release upload "${TAG}" "dist/${DOMAIN}.zip" --clobber
+          gh release edit "${TAG}" "${options[@]}"

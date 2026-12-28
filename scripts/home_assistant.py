@@ -1,9 +1,14 @@
 """Versions and package constraints published by Home Assistant."""
 
+from http import HTTPStatus
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
+import sys
+from time import sleep
 from typing import Any, Final
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 _CONSTRAINTS_URL: Final = (
@@ -11,6 +16,7 @@ _CONSTRAINTS_URL: Final = (
     "{version}/homeassistant/package_constraints.txt"
 )
 _PYPI_URL: Final = "https://pypi.org/pypi/{package}/json"
+_RETRY_DELAYS_S: Final = (2, 10, 30)
 _TIMEOUT_S: Final = 30
 _VERSION: Final = re.compile(r"\d{4}\.\d{1,2}(?:\.\d+(?:b\d+)?)?")
 
@@ -26,14 +32,26 @@ def core_version(value: str) -> str:
     return value if value.count(".") == 2 else f"{value}.0"
 
 
+def _is_transient(err: Exception) -> bool:
+    """Return whether the same request can succeed later."""
+    if isinstance(err, HTTPError):
+        return err.code == HTTPStatus.TOO_MANY_REQUESTS or err.code >= 500
+    return isinstance(err, (HTTPException, OSError))
+
+
 def fetch(url: str) -> str:
-    """Return the text served at an HTTPS address."""
-    try:
-        # Every address is built from the HTTPS constants of this module.
-        with urlopen(url, timeout=_TIMEOUT_S) as response:  # nosec B310
-            return str(response.read().decode("utf-8"))
-    except (OSError, UnicodeDecodeError) as err:
-        raise HarnessError(f"Cannot read {url}: {err}") from err
+    """Return the text served at an HTTPS address, despite a passing failure."""
+    delays = iter(_RETRY_DELAYS_S)
+    while True:
+        try:
+            # Every address is built from the HTTPS constants of this module.
+            with urlopen(url, timeout=_TIMEOUT_S) as response:  # nosec B310
+                return str(response.read().decode("utf-8"))
+        except (HTTPException, OSError, UnicodeDecodeError) as err:
+            if not _is_transient(err) or (delay := next(delays, None)) is None:
+                raise HarnessError(f"Cannot read {url}: {err}") from err
+            print(f"Retry in {delay} s, cannot read {url}: {err}", file=sys.stderr)
+        sleep(delay)
 
 
 def read_json(path: Path) -> dict[str, Any]:

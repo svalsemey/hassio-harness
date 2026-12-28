@@ -41,8 +41,8 @@ change in the integration: fix the code, or update the snapshots after review.
 
 ### Preview
 
-Preview runs the tests every week, and on demand, on the development version of
-Home Assistant. It never runs on a pull request, so it cannot block one. The
+Preview runs the tests every Thursday, and on demand, on the development version
+of Home Assistant. It never runs on a pull request, so it cannot block one. The
 snapshots are not compared: a failure points to a change that breaks a test or
 the typing. Such a change can still be reverted before the release: look at it
 first, then adapt the integration.

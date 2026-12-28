@@ -20,6 +20,7 @@ _exclude:
   - copier.yml
   - .git
   - __pycache__
+  - "{% if not run_tests %}/.github/workflows/preview.yml{% endif %}"
   - "{% if _copier_operation == 'update' %}/.github/ISSUE_TEMPLATE{% endif %}"
   - "{% if _copier_operation == 'update' %}/.gitignore{% endif %}"
   - "{% if _copier_operation == 'update' %}/CONTRIBUTING.md{% endif %}"

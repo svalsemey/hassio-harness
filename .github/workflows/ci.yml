@@ -55,12 +55,14 @@ jobs:
     name: Generated project (${{ matrix.home-assistant }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A change of the development version does not question the harness.
+    continue-on-error: ${{ matrix.home-assistant == 'development' }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        home-assistant: [stable, minimum]
+        home-assistant: [stable, minimum, development]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,13 +80,27 @@ jobs:
           uvx --from "$(grep '^copier==' requirements_test.txt)" copier copy
           --defaults --vcs-ref HEAD --data domain=demo_device
           --data home_assistant=2026.11.0 . "${RUNNER_TEMP}/project"
+      - name: Checkout Home Assistant
+        if: matrix.home-assistant == 'development'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: home-assistant/core
+          ref: dev
+          path: .core
+          persist-credentials: false
+      - name: Generate the translations of Home Assistant
+        if: matrix.home-assistant == 'development'
+        working-directory: .core
+        run: >-
+          uv run --no-project --python python --with "$(grep '^orjson==' homeassistant/package_constraints.txt)"
+          python -m script.translations develop --all
       - name: Install its tests with the packages of Home Assistant
         working-directory: ${{ runner.temp }}/project
         env:
           ENVIRONMENT: ${{ matrix.home-assistant }}
         run: |
           python "${GITHUB_WORKSPACE}/scripts/select_environment.py" "${ENVIRONMENT}" \
-            requirements_test.txt --output "${RUNNER_TEMP}"
+            requirements_test.txt --source "${GITHUB_WORKSPACE}/.core" --output "${RUNNER_TEMP}"
           uv pip install --requirement requirements_test.txt \
             --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
       - name: Check its typing and run its tests

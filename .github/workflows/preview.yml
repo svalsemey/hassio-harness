@@ -1,0 +1,69 @@
+name: Preview (reusable)
+
+# Tests of an integration on the development version of Home Assistant, which
+# reveal the changes to prepare for before they are released.
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version, which follows the one Home Assistant runs on
+        default: "3.14"
+        type: string
+
+permissions: {}
+
+jobs:
+  tests:
+    name: Tests (development)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Checkout Home Assistant
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: home-assistant/core
+          ref: dev
+          path: .core
+          persist-credentials: false
+      # No cache: the other workflows never restore a package built here.
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ inputs.python-version }}
+          activate-environment: true
+          enable-cache: false
+      # The names of the entities come from the translations, which the sources
+      # of Home Assistant do not hold.
+      - name: Generate the translations of Home Assistant
+        working-directory: .core
+        run: >-
+          uv run --no-project --python python --with "$(grep '^orjson==' homeassistant/package_constraints.txt)"
+          python -m script.translations develop --all
+      - name: Install the tests with the packages of Home Assistant
+        id: install
+        run: |
+          python .harness/scripts/select_environment.py development requirements_test.txt \
+            --source .core --output "${RUNNER_TEMP}"
+          uv pip install --requirement requirements_test.txt \
+            --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
+      - name: Check typing
+        run: mypy
+      # The snapshots describe the stable version: this run rewrites its own
+      # copy, and only checks the other assertions.
+      - name: Run the tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pytest --snapshot-update

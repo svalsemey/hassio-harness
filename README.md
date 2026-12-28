@@ -17,6 +17,7 @@ per integration, with the managed files and the commit of the workflows.
 | Workflow | Content |
 | --- | --- |
 | Validate | hassfest, HACS, JSON files, mypy and pytest with coverage on the latest stable and on the minimum Home Assistant versions |
+| Preview | mypy and pytest on the development version of Home Assistant |
 | Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
 | Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
 | Release | Check of the versions, HACS archive published on the release of the tag |
@@ -37,6 +38,16 @@ says: leave `pytest-homeassistant` and those packages unpinned there.
 The snapshots describe the stable version, and are not compared on the minimum
 one. A new Home Assistant release can thus fail `Tests (stable)` without any
 change in the integration: fix the code, or update the snapshots after review.
+
+### Preview
+
+Preview runs the tests every week, and on demand, on the development version of
+Home Assistant. It never runs on a pull request, so it cannot block one. The
+snapshots are not compared: a failure points to a change that breaks a test or
+the typing. Such a change can still be reverted before the release: look at it
+first, then adapt the integration.
+
+It runs unreleased code, with a read-only token, no secret and no shared cache.
 
 ### Security
 

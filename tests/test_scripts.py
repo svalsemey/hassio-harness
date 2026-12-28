@@ -7,9 +7,11 @@ from zipfile import ZipFile
 
 import audit_requirements as audit
 import build_release as release
-from filter_constraints import filter_constraints
+import home_assistant
+from home_assistant import HarnessError
 import pytest
-from requirement_names import package_name, pinned_names
+from requirement_names import package_name, pinned_versions
+import select_environment as environment
 
 DOMAIN = "demo"
 
@@ -67,19 +69,80 @@ def test_package_name(line: str, name: str | None) -> None:
     assert package_name(line) == name
 
 
-def test_pinned_names() -> None:
+def test_pinned_versions() -> None:
     """Only exact versions pin a package, whatever its comment or marker says."""
     lines = ["a==1", "b>=1", "c<2  # not ==2", 'd>=1; python_version == "3.14"']
-    assert pinned_names(lines) == {"a"}
+    lines += ["E.f[x] == 1.0b2 ; sys_platform == 'linux'  # comment"]
+    assert pinned_versions(lines) == {"a": "1", "e-f": "1.0b2"}
 
 
-def test_filter_constraints() -> None:
-    """The packages pinned by the requirements leave the constraints."""
-    constraints = "# Comment\nav==19.0.0\nnumpy==2.3.2\nhabluetooth==7.1.2\n"
+@pytest.mark.parametrize(
+    ("requirements", "overrides"),
+    [
+        ("pytest-homeassistant\n", "pytest-homeassistant==2026.12.3\n"),
+        (
+            "# Comment\npytest_homeassistant[bluetooth]==2026.11.3\nAV==19.0.2\n"
+            "habluetooth<10\nmypy==2.5.0\n",
+            "pytest_homeassistant[bluetooth]==2026.12.3\nAV==19.0.0\n"
+            "habluetooth==7.1.2\n",
+        ),
+    ],
+)
+def test_build_overrides(requirements: str, overrides: str) -> None:
+    """Home Assistant sets the versions it pins, and leaves the other ones."""
+    constraints = "# Comment\nav==19.0.0\nnumpy==2.3.2\nhabluetooth==7.1.2\nmypy>=2\n"
     assert (
-        filter_constraints(constraints, "AV==19.0.2\nhabluetooth<10\n")
-        == "# Comment\nnumpy==2.3.2\nhabluetooth==7.1.2\n"
+        environment.build_overrides(requirements, constraints, "2026.12.3") == overrides
     )
+
+
+def test_build_overrides_without_home_assistant() -> None:
+    """Tests that would not run on the selected version are refused."""
+    with pytest.raises(HarnessError):
+        environment.build_overrides("pytest\n", "", "2026.12.3")
+
+
+@pytest.mark.parametrize(
+    ("name", "minimum", "version"),
+    [
+        ("stable", "2026.11", "2026.12.3"),
+        ("minimum", "2026.9", "2026.11.0"),
+        ("minimum", "2026.12.1", "2026.12.1"),
+        ("minimum", "2027.1.0b2", "2027.1.0b2"),
+    ],
+)
+def test_select_environment(
+    integration: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    minimum: str,
+    version: str,
+) -> None:
+    """Each environment holds the constraints of its own version."""
+    write(integration / "hacs.json", homeassistant=minimum)
+    (integration / "requirements_test.txt").write_text("pytest-homeassistant\n")
+    pypi = '{"info": {"version": "2026.12.3"}}'
+    monkeypatch.setattr(
+        home_assistant, "fetch", lambda url: pypi if "pypi" in url else f"# {url}"
+    )
+    arguments = ["select", name, "requirements_test.txt", "--output", str(integration)]
+    monkeypatch.setattr("sys.argv", arguments)
+    assert environment.main() == 0
+    assert f"/{version}/" in (integration / "constraints.txt").read_text()
+    overrides = (integration / "overrides.txt").read_text()
+    assert overrides == f"pytest-homeassistant=={version}\n"
+
+
+@pytest.mark.parametrize("answer", ["", "[]", '{"info": {"version": "../main"}}'])
+def test_select_environment_failure(
+    integration: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    """An unreadable answer fails the job instead of testing another version."""
+    monkeypatch.setattr(home_assistant, "fetch", lambda url: answer)
+    arguments = ["select", "stable", "missing.txt", "--output", str(integration)]
+    monkeypatch.setattr("sys.argv", arguments)
+    assert environment.main() == 2
+    assert not (integration / "overrides.txt").exists()
 
 
 @pytest.mark.parametrize(
@@ -88,14 +151,14 @@ def test_filter_constraints() -> None:
 )
 def test_core_version(value: str, version: str) -> None:
     """A version without patch designates the first release of the month."""
-    assert audit.core_version(value) == version
+    assert home_assistant.core_version(value) == version
 
 
 @pytest.mark.parametrize("value", ["None", "", "../../main", "2026.9.0/x", "2026.9\n"])
 def test_core_version_invalid(value: str) -> None:
     """A version that would alter the address of the constraints is refused."""
-    with pytest.raises(audit.AuditError):
-        audit.core_version(value)
+    with pytest.raises(HarnessError):
+        home_assistant.core_version(value)
 
 
 @pytest.mark.parametrize(
@@ -109,7 +172,7 @@ def test_core_version_invalid(value: str) -> None:
 )
 def test_parse_report_incomplete(content: str) -> None:
     """A report that does not cover every package never passes for a clean one."""
-    with pytest.raises(audit.AuditError):
+    with pytest.raises(HarnessError):
         audit.parse_report(content, frozenset())
 
 
@@ -138,7 +201,7 @@ def test_audit(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     pypi = '{"info": {"version": "2026.12.3"}}'
     monkeypatch.setattr(
-        audit, "_fetch", lambda url: pypi if "pypi" in url else constraints
+        home_assistant, "fetch", lambda url: pypi if "pypi" in url else constraints
     )
     monkeypatch.setattr(
         audit,
@@ -153,9 +216,9 @@ def test_audit(
 
 def test_audit_command_failure() -> None:
     """A command that fails or is missing stops the audit."""
-    with pytest.raises(audit.AuditError):
+    with pytest.raises(HarnessError):
         audit._run("false")
-    with pytest.raises(audit.AuditError):
+    with pytest.raises(HarnessError):
         audit._run("no-such-command")
 
 

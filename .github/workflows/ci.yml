@@ -52,11 +52,15 @@ jobs:
         run: zizmor --min-severity medium --format github .github
 
   project:
-    name: Generated project
+    name: Generated project (${{ matrix.home-assistant }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: [stable, minimum]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,16 +72,21 @@ jobs:
           python-version: "3.14"
           activate-environment: true
           enable-cache: false
+      # The oldest minimum version keeps both environments apart.
       - name: Generate a project
         run: >-
           uvx --from "$(grep '^copier==' requirements_test.txt)" copier copy
-          --defaults --vcs-ref HEAD --data domain=demo_device . "${RUNNER_TEMP}/project"
-      - name: Install its test requirements
+          --defaults --vcs-ref HEAD --data domain=demo_device
+          --data home_assistant=2026.11.0 . "${RUNNER_TEMP}/project"
+      - name: Install its tests with the packages of Home Assistant
+        working-directory: ${{ runner.temp }}/project
+        env:
+          ENVIRONMENT: ${{ matrix.home-assistant }}
         run: |
-          requirements="${RUNNER_TEMP}/project/requirements_test.txt"
-          uv pip install --requirement "${requirements}"
-          python scripts/filter_constraints.py "${requirements}" > "${RUNNER_TEMP}/constraints.txt"
-          uv pip install --requirement "${requirements}" --constraint "${RUNNER_TEMP}/constraints.txt"
+          python "${GITHUB_WORKSPACE}/scripts/select_environment.py" "${ENVIRONMENT}" \
+            requirements_test.txt --output "${RUNNER_TEMP}"
+          uv pip install --requirement requirements_test.txt \
+            --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
       - name: Check its typing and run its tests
         working-directory: ${{ runner.temp }}/project
         run: |

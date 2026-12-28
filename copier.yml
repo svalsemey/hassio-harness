@@ -61,7 +61,7 @@ skeleton:
 
 home_assistant:
   type: str
-  help: Minimum supported Home Assistant version, seeded in hacs.json and in the test requirements
+  help: Minimum supported Home Assistant version, seeded in hacs.json
   default: "2026.12.3"
   when: "{{ skeleton }}"
   validator: >-

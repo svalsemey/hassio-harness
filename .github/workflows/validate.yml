@@ -72,12 +72,16 @@ jobs:
         run: find hacs.json "custom_components/${DOMAIN}" -name '*.json' -print0 | xargs -0 -n1 jq empty
 
   tests:
-    name: Tests
+    name: Tests (${{ matrix.home-assistant }})
     if: inputs.run-tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: [stable, minimum]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,16 +101,21 @@ jobs:
           activate-environment: true
           enable-cache: true
           cache-dependency-glob: requirements_test.txt
-      # Home Assistant only runs with the versions of its package constraints:
-      # the second pass brings the transitive dependencies back to them.
-      - name: Install the test requirements
+          cache-suffix: ${{ matrix.home-assistant }}
+      - name: Install the tests with the packages of Home Assistant
+        env:
+          ENVIRONMENT: ${{ matrix.home-assistant }}
         run: |
-          uv pip install --requirement requirements_test.txt
-          python .harness/scripts/filter_constraints.py requirements_test.txt > "${RUNNER_TEMP}/constraints.txt"
-          uv pip install --requirement requirements_test.txt --constraint "${RUNNER_TEMP}/constraints.txt"
+          python .harness/scripts/select_environment.py "${ENVIRONMENT}" requirements_test.txt \
+            --output "${RUNNER_TEMP}"
+          uv pip install --requirement requirements_test.txt \
+            --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
       - name: Check typing
         run: mypy
+      # The snapshots describe the entities on the stable version. An older one
+      # may lack attributes: the minimum environment rewrites its own copy, and
+      # only checks the other assertions.
       - name: Run the tests
         env:
-          PYTEST_ADDOPTS: ${{ inputs.pytest-args }}
+          PYTEST_ADDOPTS: ${{ inputs.pytest-args }} ${{ matrix.home-assistant == 'minimum' && '--snapshot-update' || '' }}
         run: pytest

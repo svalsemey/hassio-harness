@@ -90,16 +90,20 @@ def test_pinned_versions() -> None:
 )
 def test_build_overrides(requirements: str, overrides: str) -> None:
     """Home Assistant sets the versions it pins, and leaves the other ones."""
-    constraints = "# Comment\nav==19.0.0\nnumpy==2.3.2\nhabluetooth==7.1.2\nmypy>=2\n"
-    assert (
-        environment.build_overrides(requirements, constraints, "2026.12.3") == overrides
+    selected = environment.Environment(
+        "2026.12.3",
+        "# Comment\nav==19.0.0\nnumpy==2.3.2\nhabluetooth==7.1.2\nmypy>=2\n",
+        {"pytest-homeassistant": "==2026.12.3"},
     )
+    assert environment.build_overrides(requirements, selected) == overrides
 
 
 def test_build_overrides_without_home_assistant() -> None:
     """Tests that would not run on the selected version are refused."""
     with pytest.raises(HarnessError):
-        environment.build_overrides("pytest\n", "", "2026.12.3")
+        environment.build_overrides(
+            "pytest\n", environment.Environment("2026.12.3", "", {})
+        )
 
 
 @pytest.mark.parametrize(
@@ -131,6 +135,41 @@ def test_select_environment(
     assert f"/{version}/" in (integration / "constraints.txt").read_text()
     overrides = (integration / "overrides.txt").read_text()
     assert overrides == f"pytest-homeassistant=={version}\n"
+
+
+def test_select_development(integration: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The development environment comes from the checkout, with its constraints."""
+    (core := integration / "my core" / "homeassistant").mkdir(parents=True)
+    (core / "package_constraints.txt").write_text("av==20.0.0\n")
+    (core.parent / "pyproject.toml").write_text('[project]\nversion = "2027.1.0.dev0"')
+    (integration / "requirements_test.txt").write_text(
+        "pytest-homeassistant[bluetooth]==2026.11.3\nav\n"
+    )
+    arguments = ["select", "development", "requirements_test.txt"]
+    arguments += ["--source", "my core", "--output", str(integration)]
+    monkeypatch.setattr("sys.argv", arguments)
+    assert environment.main() == 0
+    assert (integration / "constraints.txt").read_text() == "av==20.0.0\n"
+    source = core.parent.as_uri()
+    assert "my%20core" in source
+    assert set((integration / "overrides.txt").read_text().splitlines()) == {
+        f"homeassistant @ {source}",
+        f"pytest-homeassistant[bluetooth] @ {source}/packages/pytest-homeassistant",
+        "av==20.0.0",
+    }
+
+
+@pytest.mark.parametrize("content", [None, "", "[project", "project = 1"])
+def test_select_development_failure(
+    integration: Path, monkeypatch: pytest.MonkeyPatch, content: str | None
+) -> None:
+    """A folder that does not hold Home Assistant fails the job."""
+    if content is not None:
+        (integration / "pyproject.toml").write_text(content)
+    arguments = ["select", "development", "requirements_test.txt"]
+    arguments += ["--source", ".", "--output", str(integration)]
+    monkeypatch.setattr("sys.argv", arguments)
+    assert environment.main() == 2
 
 
 @pytest.mark.parametrize("answer", ["", "[]", '{"info": {"version": "../main"}}'])

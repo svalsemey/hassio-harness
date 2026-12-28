@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 ROOT: Final = Path(__file__).parent.parent
-WORKFLOWS: Final = ("release", "requirements", "security", "validate")
+WORKFLOWS: Final = ("preview", "release", "requirements", "security", "validate")
 OWNED: Final = ("README.md", "hacs.json", "requirements_test.txt")
 
 
@@ -67,7 +67,9 @@ def test_render(template: Path, tmp_path: Path, answers: dict[str, Any]) -> None
     """The workflows call existing ones, at the commit of the template."""
     render(template, project := tmp_path / "project", **answers)
     sha = git(template, "rev-parse", "HEAD").strip()
-    for name in WORKFLOWS:
+    tested = answers.get("run_tests", True)
+    assert (project / ".github/workflows/preview.yml").exists() is tested
+    for name in WORKFLOWS if tested else WORKFLOWS[1:]:
         text = (project / f".github/workflows/{name}.yml").read_text()
         (job,) = yaml.safe_load(text)["jobs"].values()
         path, _, reference = job["uses"].partition("@")
@@ -76,13 +78,11 @@ def test_render(template: Path, tmp_path: Path, answers: dict[str, Any]) -> None
         called = template / path.removeprefix("svalsemey/hassio-harness/")
         # PyYAML reads the on key as a boolean.
         inputs = yaml.safe_load(called.read_text())[True]["workflow_call"]["inputs"]
-        assert job["with"].keys() <= inputs.keys()
+        assert job.get("with", {}).keys() <= inputs.keys()
     for path in project.rglob("*.json"):
         json.loads(path.read_text())
     assert (project / "custom_components").exists() is answers.get("skeleton", True)
-    assert (project / "requirements_test.txt").exists() is answers.get(
-        "run_tests", True
-    )
+    assert (project / "requirements_test.txt").exists() is tested
 
 
 @pytest.mark.parametrize(

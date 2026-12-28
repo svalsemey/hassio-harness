@@ -2,7 +2,7 @@
 
 The stable environment is the latest production release. The minimum one is the
 version declared in hacs.json, or the first release of pytest-homeassistant when
-that version is older.
+that version is older. The development one is a checkout of Home Assistant.
 
 Two files describe the environment: the package constraints of that version, and
 the overrides that make the test requirements follow it, whatever they pin.
@@ -13,7 +13,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 import re
 import sys
-from typing import Final
+import tomllib
+from typing import Final, NamedTuple
 
 from home_assistant import (
     HarnessError,
@@ -33,17 +34,57 @@ def _release(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.partition("b")[0].split("."))
 
 
-_VERSIONS: Final[Mapping[str, Callable[[], str]]] = {
-    "minimum": lambda: max(minimum_version(), _FIRST_RELEASE, key=_release),
-    "stable": lambda: stable_version(_TEST_PACKAGE),
+class Environment(NamedTuple):
+    """A Home Assistant version, its package constraints and its packages."""
+
+    version: str
+    constraints: str
+    references: Mapping[str, str]
+
+
+def _published(version: str) -> Environment:
+    """Return the environment of a published version."""
+    return Environment(
+        version, package_constraints(version), {_TEST_PACKAGE: f"=={version}"}
+    )
+
+
+def _development(source: Path) -> Environment:
+    """Return the environment of a checkout of Home Assistant."""
+    try:
+        project = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))
+        version = str(project["project"]["version"])
+    except (tomllib.TOMLDecodeError, KeyError, TypeError) as err:
+        raise HarnessError(f"{source} does not hold Home Assistant: {err}") from err
+    return Environment(
+        version,
+        (source / "homeassistant/package_constraints.txt").read_text(encoding="utf-8"),
+        {
+            _TEST_PACKAGE: f" @ {(source / 'packages' / _TEST_PACKAGE).as_uri()}",
+            "homeassistant": f" @ {source.as_uri()}",
+        },
+    )
+
+
+_ENVIRONMENTS: Final[Mapping[str, Callable[[Path], Environment]]] = {
+    "minimum": lambda _: _published(
+        max(minimum_version(), _FIRST_RELEASE, key=_release)
+    ),
+    "stable": lambda _: _published(stable_version(_TEST_PACKAGE)),
+    "development": _development,
 }
 
 
-def build_overrides(requirements: str, constraints: str, version: str) -> str:
+def build_overrides(requirements: str, environment: Environment) -> str:
     """Return the requirements held by Home Assistant, at the versions it sets."""
-    held = pinned_versions(constraints.splitlines()) | {_TEST_PACKAGE: version}
+    held = {
+        name: f"=={version}"
+        for name, version in pinned_versions(
+            environment.constraints.splitlines()
+        ).items()
+    } | dict(environment.references)
     lines = {
-        name: f"{match[0]}=={held[name]}\n"
+        name: f"{match[0]}{held[name]}\n"
         for line in requirements.splitlines()
         if (name := package_name(line)) in held
         and name is not None
@@ -51,28 +92,43 @@ def build_overrides(requirements: str, constraints: str, version: str) -> str:
     }
     if _TEST_PACKAGE not in lines:
         raise HarnessError(f"The test requirements do not hold {_TEST_PACKAGE}")
-    return "".join(lines.values())
+    # The packages that come from a checkout are not named by the requirements.
+    return "".join(
+        (
+            {name: f"{name}{held[name]}\n" for name in environment.references} | lines
+        ).values()
+    )
 
 
 def main() -> int:
     """Write the files of the environment named on the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("environment", choices=_VERSIONS)
+    parser.add_argument("environment", choices=_ENVIRONMENTS)
     parser.add_argument("requirements", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=Path(".core"),
+        help="checkout of Home Assistant, for the development environment",
+    )
     arguments = parser.parse_args()
     try:
-        version = _VERSIONS[arguments.environment]()
-        constraints = package_constraints(version)
+        environment = _ENVIRONMENTS[arguments.environment](arguments.source.resolve())
         overrides = build_overrides(
-            arguments.requirements.read_text(encoding="utf-8"), constraints, version
+            arguments.requirements.read_text(encoding="utf-8"), environment
         )
-        (arguments.output / "constraints.txt").write_text(constraints, encoding="utf-8")
+        (arguments.output / "constraints.txt").write_text(
+            environment.constraints, encoding="utf-8"
+        )
         (arguments.output / "overrides.txt").write_text(overrides, encoding="utf-8")
     except (HarnessError, OSError, UnicodeDecodeError) as err:
         print(f"::error::{err}")
         return 2
-    print(f"::notice::Tests on Home Assistant {version} ({arguments.environment})")
+    print(
+        f"::notice::Tests on Home Assistant {environment.version} "
+        f"({arguments.environment})"
+    )
     return 0
 
 

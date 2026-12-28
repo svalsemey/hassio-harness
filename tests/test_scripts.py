@@ -1,8 +1,13 @@
 """Tests of the scripts run by the reusable workflows."""
 
+from email.message import Message
+from http.client import IncompleteRead
+from io import BytesIO
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
+from urllib.error import HTTPError, URLError
 from zipfile import ZipFile
 
 import audit_requirements as audit
@@ -14,6 +19,7 @@ from requirement_names import package_name, pinned_versions
 import select_environment as environment
 
 DOMAIN = "demo"
+URL = "https://example.com"
 
 
 @pytest.fixture
@@ -157,6 +163,49 @@ def test_select_development(integration: Path, monkeypatch: pytest.MonkeyPatch) 
         f"pytest-homeassistant[bluetooth] @ {source}/packages/pytest-homeassistant",
         "av==20.0.0",
     }
+
+
+def http_error(code: int) -> HTTPError:
+    """Return the refusal of a server."""
+    return HTTPError(URL, code, "Refused", Message(), None)
+
+
+@pytest.fixture
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Return the pauses between two requests, none being waited for."""
+    durations: list[int] = []
+    monkeypatch.setattr(home_assistant, "sleep", durations.append)
+    return durations
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [http_error(503), http_error(429), URLError("reset"), IncompleteRead(b"")],
+)
+def test_fetch_retry(
+    monkeypatch: pytest.MonkeyPatch, pauses: list[int], failure: Exception
+) -> None:
+    """A passing failure is followed by another request."""
+    answers = Mock(side_effect=[failure, failure, BytesIO(b"text")])
+    monkeypatch.setattr(home_assistant, "urlopen", answers)
+    assert home_assistant.fetch(URL) == "text"
+    assert pauses == [2, 10]
+
+
+@pytest.mark.parametrize(
+    ("answer", "requests"),
+    [(http_error(503), 4), (http_error(404), 1), ([BytesIO(b"\xff")], 1)],
+)
+def test_fetch_failure(
+    monkeypatch: pytest.MonkeyPatch, pauses: list[int], answer: Any, requests: int
+) -> None:
+    """A lasting failure stops the script, at once when no retry can help."""
+    answers = Mock(side_effect=answer)
+    monkeypatch.setattr(home_assistant, "urlopen", answers)
+    with pytest.raises(HarnessError, match="Cannot read"):
+        home_assistant.fetch(URL)
+    assert answers.call_count == requests
+    assert len(pauses) == requests - 1
 
 
 @pytest.mark.parametrize("content", [None, "", "[project", "project = 1"])

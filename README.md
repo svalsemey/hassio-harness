@@ -16,13 +16,27 @@ per integration, with the managed files and the commit of the workflows.
 
 | Workflow | Content |
 | --- | --- |
-| Validate | hassfest, HACS, JSON files, mypy, pytest with coverage |
+| Validate | hassfest, HACS, JSON files, mypy and pytest with coverage on the latest stable and on the minimum Home Assistant versions |
 | Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
 | Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
 | Release | Check of the versions, HACS archive published on the release of the tag |
 
-The tests run on the Python version of Home Assistant, with the package versions
-it pins. A package pinned in `requirements_test.txt` keeps the version given there.
+### Tests
+
+Validate runs the tests twice, on every change and every day:
+
+| Check | Home Assistant version |
+| --- | --- |
+| `Tests (stable)` | Latest production release, found at each run |
+| `Tests (minimum)` | `homeassistant` of `hacs.json`, or 2026.11.0 when it is older |
+
+2026.11.0 is the first release of `pytest-homeassistant`. Both environments hold
+the packages at the versions Home Assistant pins, whatever `requirements_test.txt`
+says: leave `pytest-homeassistant` and those packages unpinned there.
+
+The snapshots describe the stable version, and are not compared on the minimum
+one. A new Home Assistant release can thus fail `Tests (stable)` without any
+change in the integration: fix the code, or update the snapshots after review.
 
 ### Security
 

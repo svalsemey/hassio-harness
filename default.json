@@ -12,15 +12,9 @@
   },
   "packageRules": [
     {
-      "description": "pytest-homeassistant follows the minimum supported Home Assistant version set in hacs.json: only its patch releases are proposed, and it is raised by hand with that minimum version.",
-      "matchPackageNames": ["pytest-homeassistant"],
-      "matchUpdateTypes": ["major", "minor"],
-      "enabled": false
-    },
-    {
-      "description": "These packages are tested at the version pinned by the package constraints of the minimum supported Home Assistant version: they are raised by hand with it.",
+      "description": "The tests run on the latest stable and on the minimum supported Home Assistant versions, with the packages each of them pins: the workflow sets these versions.",
       "matchManagers": ["pip_requirements"],
-      "matchPackageNames": ["/^(av|ha-ffmpeg|numpy|pyturbojpeg)$/i"],
+      "matchPackageNames": ["pytest-homeassistant", "/^(av|ha-ffmpeg|numpy|pyturbojpeg)$/i"],
       "enabled": false
     },
     {

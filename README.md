@@ -87,6 +87,9 @@ uvx copier copy https://github.com/svalsemey/hassio-harness.git my-integration
 The starter integration polls a device over HTTP, and comes with its tests. Keep
 the full address: Renovate does not follow the `gh:` shortcut of Copier.
 
+Once the repository is on GitHub, check its [security settings](#security) and
+import its [branch rules](#branch-rules).
+
 ## Existing integration
 
 From a clean clone:
@@ -101,8 +104,38 @@ The first copy replaces the managed files: the workflows, `renovate.json`,
 integration (extra jobs, mypy overrides, coverage threshold) before committing:
 the later updates keep them. The files owned by the integration are left alone.
 
-The checks take new names, such as `Validate / hassfest`: update the required
-checks of the branch rules.
+The checks take new names, such as `Validate / hassfest`: replace the branch rules
+that require the former ones with those below.
+
+## Branch rules
+
+`rulesets` holds the rules of the default branch, to import once in each
+repository:
+
+| File | Repository | Rules |
+| --- | --- | --- |
+| `rulesets/default.json` | Each of them | No deletion, no force push |
+| `rulesets/integration.json` | An integration | Pull request, checks, CodeQL |
+| `rulesets/harness.json` | This repository | Pull request, checks, CodeQL |
+
+The last two require a pull request merged by squash, the checks that run on
+every pull request, and no CodeQL alert of high severity or above. The checks of
+Requirements and Preview are left out, as they do not run on every pull request:
+a required check that does not run blocks the merge.
+
+Import a file under Settings, Rules, Rulesets, New ruleset, Import a ruleset, or
+with the GitHub CLI, from a clone of this repository and as an administrator of
+the target one:
+
+```shell
+for rules in default integration; do
+  gh api --method POST repos/svalsemey/my-integration/rulesets --input "rulesets/${rules}.json"
+done
+```
+
+A test keeps the required checks in line with the jobs of the workflows. When a
+release of the harness renames a check, delete the rule that requires it in each
+repository, then import its file again.
 
 ## Development
 

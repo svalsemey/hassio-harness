@@ -72,9 +72,11 @@ A Bandit finding assessed as harmless takes a `# nosec B104` comment, followed b
 its reason. Test dependencies are not audited, as they never reach a user;
 Renovate still proposes their security fixes.
 
-Settings to check once in each repository, under Advanced Security: secret
-scanning and push protection enabled, Dependabot alerts enabled for Renovate, and
-the CodeQL default setup disabled, as it conflicts with this workflow.
+Settings to check once in each repository, this one included, under Advanced
+Security: secret scanning and push protection enabled, private vulnerability
+reporting enabled, as `SECURITY.md` sends the reports there, Dependabot alerts
+enabled for Renovate, and the CodeQL default setup disabled, as it conflicts with
+this workflow.
 
 ## New integration
 
@@ -110,6 +112,9 @@ VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
 .venv/bin/mypy
 .venv/bin/pytest
 ```
+
+The CI also scans the scripts with Bandit, the workflows with zizmor, and both
+with CodeQL.
 
 `requirements_security.txt` is compiled from `requirements_security.in`, with the
 command written in its header.

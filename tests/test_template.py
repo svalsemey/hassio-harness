@@ -1,5 +1,7 @@
 """Tests of the Copier template."""
 
+from collections.abc import Iterator
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -11,8 +13,11 @@ import pytest
 import yaml
 
 ROOT: Final = Path(__file__).parent.parent
+GITHUB_ACTIONS: Final = 15368
 WORKFLOWS: Final = ("preview", "release", "requirements", "security", "validate")
 OWNED: Final = ("README.md", "hacs.json", "requirements_test.txt")
+MATRIX_VALUE: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) \}\}")
+MATRIX_TEST: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) == '([^']+)' \}\}")
 
 
 def git(folder: Path, *arguments: str) -> str:
@@ -83,6 +88,66 @@ def test_render(template: Path, tmp_path: Path, answers: dict[str, Any]) -> None
         json.loads(path.read_text())
     assert (project / "custom_components").exists() is answers.get("skeleton", True)
     assert (project / "requirements_test.txt").exists() is tested
+
+
+def read_workflow(folder: Path, name: str) -> dict[Any, Any]:
+    """Return a workflow of a repository."""
+    content = (folder / f".github/workflows/{name}.yml").read_text()
+    return dict(yaml.safe_load(content))
+
+
+def job_checks(folder: Path, name: str) -> Iterator[str]:
+    """Yield the checks of a workflow, but those a matrix value allows to fail."""
+    for job in read_workflow(folder, name)["jobs"].values():
+        if "uses" in job:
+            called = Path(job["uses"].partition("@")[0]).stem
+            yield from (
+                f"{job['name']} / {check}" for check in job_checks(ROOT, called)
+            )
+            continue
+        matrix = job.get("strategy", {}).get("matrix", {})
+        optional = MATRIX_TEST.fullmatch(str(job.get("continue-on-error")))
+        for values in (dict(zip(matrix, row)) for row in product(*matrix.values())):
+            if optional is None or values[optional[1]] != optional[2]:
+                yield MATRIX_VALUE.sub(r"{\1}", job["name"]).format_map(values)
+
+
+def pull_request_checks(folder: Path, *names: str) -> list[str]:
+    """Return the checks reported on every pull request.
+
+    A workflow limited to some paths counts for none: once required, its checks
+    would block the pull requests it does not run on.
+    """
+    return sorted(
+        check
+        for name in names
+        # PyYAML reads the on key as a boolean.
+        if "paths"
+        not in (
+            read_workflow(folder, name)[True].get("pull_request", {"paths": ()}) or {}
+        )
+        for check in job_checks(folder, name)
+    )
+
+
+def required_checks(name: str) -> list[str]:
+    """Return the checks a reference ruleset requires, from GitHub Actions only."""
+    rules = json.loads((ROOT / f"rulesets/{name}.json").read_text())["rules"]
+    (rule,) = (rule for rule in rules if rule["type"] == "required_status_checks")
+    required = rule["parameters"]["required_status_checks"]
+    assert {check["integration_id"] for check in required} == {GITHUB_ACTIONS}
+    return sorted(check["context"] for check in required)
+
+
+def test_harness_ruleset() -> None:
+    """The ruleset of the harness requires the checks of its own workflow."""
+    assert required_checks("harness") == pull_request_checks(ROOT, "ci")
+
+
+def test_integration_ruleset(template: Path, tmp_path: Path) -> None:
+    """The ruleset of an integration requires the checks of its workflows."""
+    render(template, project := tmp_path / "project")
+    assert required_checks("integration") == pull_request_checks(project, *WORKFLOWS)
 
 
 @pytest.mark.parametrize(

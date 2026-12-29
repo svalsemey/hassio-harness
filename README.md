@@ -61,7 +61,8 @@ it is published:
 The workflow builds the archive, adds it to the draft, then publishes it, which
 creates the tag on the commit of the archive. It publishes nothing when the draft
 is missing or when the tag already exists. A version with a suffix, such as
-`1.2.3-beta.1`, is published as a pre-release.
+`1.2.3-beta.1`, is published as a pre-release. A warning tells when the published
+release is not immutable.
 
 ## Security
 

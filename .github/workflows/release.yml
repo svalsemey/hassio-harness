@@ -77,3 +77,16 @@ jobs:
           if [[ "${TAG}" == *-* ]]; then options+=(--prerelease); fi
           gh release upload "${TAG}" "dist/${DOMAIN}.zip" --clobber
           gh release edit "${TAG}" "${options[@]}"
+      # Immutability is a setting of the repository, which this workflow cannot
+      # read: only the published release tells whether it applied.
+      - name: Check the immutability of the release
+        id: immutability
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          immutable="$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" --jq .immutable)"
+          if [[ "${immutable}" != true ]]; then
+            echo "::warning::The release ${TAG} can still be changed: enable release immutability in the settings of the repository"
+          fi

@@ -20,6 +20,7 @@ if [[ "$1" == api ]]; then
   case "$2" in
     */releases\\?*) answer=releases ;;
     */git/matching-refs/tags/*) answer=tags ;;
+    */releases/tags/*) answer=release ;;
   esac
   [[ "$3" == --jq ]]
   exec jq --raw-output "$4" "${folder}/${answer}.json"
@@ -28,19 +29,17 @@ echo "$*" >> "${folder}/calls"
 """
 
 
-def publish(
-    folder: Path, tag: str, releases: Any, tags: list[str]
+def run_step(
+    folder: Path, step: str, tag: str, **answers: Any
 ) -> subprocess.CompletedProcess[str]:
-    """Run the publication step of the release workflow on a repository state."""
+    """Run a step of the release workflow against the answers of the GitHub API."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     steps = workflow["jobs"]["release"]["steps"]
-    (script,) = (step["run"] for step in steps if step.get("id") == "publish")
+    (script,) = (entry["run"] for entry in steps if entry.get("id") == step)
     (folder / "gh").write_text(GH)
     (folder / "gh").chmod(0o755)
-    (folder / "releases.json").write_text(json.dumps(releases))
-    (folder / "tags.json").write_text(
-        json.dumps([{"ref": f"refs/tags/{name}"} for name in tags])
-    )
+    for name, answer in answers.items():
+        (folder / f"{name}.json").write_text(json.dumps(answer))
     return subprocess.run(
         ["bash", "-e", "-c", script],
         env={
@@ -54,6 +53,14 @@ def publish(
         capture_output=True,
         text=True,
     )
+
+
+def publish(
+    folder: Path, tag: str, releases: Any, tags: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the publication step of the release workflow on a repository state."""
+    refs = [{"ref": f"refs/tags/{name}"} for name in tags]
+    return run_step(folder, "publish", tag, releases=releases, tags=refs)
 
 
 def release(tag: str, *, draft: bool) -> dict[str, Any]:
@@ -115,3 +122,16 @@ def test_release_refusal(
     assert result.returncode != 0
     assert result.stdout == (f"::error::{error}\n" if error else "")
     assert not (tmp_path / "calls").exists()
+
+
+@pytest.mark.parametrize(
+    ("answer", "warned"),
+    [({"immutable": True}, False), ({"immutable": False}, True), ({}, True)],
+)
+def test_release_immutability(
+    tmp_path: Path, answer: dict[str, Any], warned: bool
+) -> None:
+    """A published release that is not known to be immutable raises a warning."""
+    result = run_step(tmp_path, "immutability", "v1.2.3", release=answer)
+    assert result.returncode == 0
+    assert result.stdout.startswith("::warning::The release v1.2.3") is warned

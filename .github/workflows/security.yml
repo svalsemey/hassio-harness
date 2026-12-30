@@ -117,12 +117,37 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          queries: security-extended
+          # The last query reads the comments that suppress an alert in the code.
           config: |
+            queries:
+              - uses: security-extended
+            packs:
+              python:
+                - codeql/python-queries:AlertSuppression.ql
             paths:
               - .github
               - custom_components
       - name: Analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        id: analyze
         with:
+          category: /language:${{ matrix.language }}
+          upload: failure-only
+      # GitHub opens an alert even when a comment suppresses it: these results
+      # are told in the summary of the run, then left out of what it receives.
+      - name: Leave out the alerts suppressed in the code
+        env:
+          RESULTS: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          for file in "${RESULTS}"/*.sarif; do
+            jq --raw-output '.runs[].results[] | select(.suppressions | length > 0)
+              | .ruleId as $rule | .locations[0].physicalLocation
+              | "::notice file=\(.artifactLocation.uri),line=\(.region.startLine)::\($rule) is suppressed in the code"' "${file}"
+            jq '.runs[].results |= map(select(.suppressions | length == 0))' "${file}" > "${file}.kept"
+            mv "${file}.kept" "${file}"
+          done
+      - name: Upload the alerts
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ steps.analyze.outputs.sarif-output }}
           category: /language:${{ matrix.language }}

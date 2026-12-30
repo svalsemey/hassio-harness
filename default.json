@@ -20,7 +20,7 @@
     {
       "description": "The tests run on the Python version of Home Assistant, not on the latest one.",
       "matchManagers": ["github-actions"],
-      "matchPackageNames": ["python"],
+      "matchDepNames": ["python"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
     },

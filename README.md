@@ -87,8 +87,20 @@ A vulnerability assessed as harmless is ignored in `security.yml`:
 ```
 
 A Bandit finding assessed as harmless takes a `# nosec B104` comment, followed by
-its reason. Test dependencies are not audited, as they never reach a user;
-Renovate still proposes their security fixes.
+its reason. A CodeQL alert takes a comment alone on the line before it, after the
+ones that give the reason:
+
+```python
+    # The devices impose the size of this key.
+    # codeql[py/weak-crypto-key]
+    return generate_private_key(65537, bits)
+```
+
+GitHub does not read this comment by itself: Security leaves the alert out of the
+results it sends, and tells it in a notice of the run. This holds for Python only.
+
+Test dependencies are not audited, as they never reach a user; Renovate still
+proposes their security fixes.
 
 Settings to check once in each repository, this one included, under Advanced
 Security: secret scanning and push protection enabled, private vulnerability

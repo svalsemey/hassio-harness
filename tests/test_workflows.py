@@ -135,3 +135,50 @@ def test_release_immutability(
     result = run_step(tmp_path, "immutability", "v1.2.3", release=answer)
     assert result.returncode == 0
     assert result.stdout.startswith("::warning::The release v1.2.3") is warned
+
+
+def result(rule: str, line: int, **suppressions: Any) -> dict[str, Any]:
+    """Return a result as CodeQL writes it."""
+    location = {
+        "artifactLocation": {"uri": "custom_components/demo/api.py"},
+        "region": {"startLine": line},
+    }
+    return {
+        "ruleId": rule,
+        "locations": [{"physicalLocation": location}],
+        **suppressions,
+    }
+
+
+def test_suppressed_alerts(tmp_path: Path) -> None:
+    """An alert suppressed in the code is told, and left out of the results.
+
+    CodeQL gives the other results an empty list of suppressions, or none at all
+    when no result is suppressed.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    (script,) = (
+        step["run"]
+        for step in workflow["jobs"]["codeql"]["steps"]
+        if step["name"] == "Leave out the alerts suppressed in the code"
+    )
+    kept = [result("py/open", 1, suppressions=[]), result("py/open", 2)]
+    left = result("py/imposed", 3, suppressions=[{"kind": "inSource"}])
+    (tmp_path / "python.sarif").write_text(
+        json.dumps({"runs": [{"results": [kept[0], left, kept[1]]}]})
+    )
+    run = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={"PATH": os.environ["PATH"], "RESULTS": str(tmp_path)},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert run.stdout == (
+        "::notice file=custom_components/demo/api.py,line=3::"
+        "py/imposed is suppressed in the code\n"
+    )
+    assert [path.name for path in tmp_path.iterdir()] == ["python.sarif"]
+    assert json.loads((tmp_path / "python.sarif").read_text()) == {
+        "runs": [{"results": kept}]
+    }

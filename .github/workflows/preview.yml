@@ -60,6 +60,14 @@ jobs:
             --source .core --output "${RUNNER_TEMP}"
           uv pip install --requirement requirements_test.txt \
             --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
+      # Importing the camera integration of Home Assistant loads this library of
+      # the system, whose absence it reports as an error.
+      - name: Install the JPEG library of the camera integration
+        run: |
+          if uv pip show --quiet PyTurboJPEG; then
+            sudo apt-get update --quiet
+            sudo apt-get install --quiet --yes --no-install-recommends libturbojpeg0
+          fi
       - name: Check typing
         run: mypy
       # The snapshots describe the stable version: this run rewrites its own

@@ -35,6 +35,9 @@ Validate runs the tests twice, on every change and every day:
 the packages at the versions Home Assistant pins, whatever `requirements_test.txt`
 says: leave `pytest-homeassistant` and those packages unpinned there.
 
+An integration that depends on cameras lists `PyTurboJPEG` in that file. Validate
+and Preview then also install the JPEG library of the system it loads.
+
 The snapshots describe the stable version, and are not compared on the minimum
 one. A new Home Assistant release can thus fail `Tests (stable)` without any
 change in the integration: fix the code, or update the snapshots after review.

@@ -16,6 +16,8 @@ ROOT: Final = Path(__file__).parent.parent
 GITHUB_ACTIONS: Final = 15368
 WORKFLOWS: Final = ("preview", "release", "requirements", "security", "validate")
 OWNED: Final = ("README.md", "hacs.json", "requirements_test.txt")
+GUIDE: Final = "CONTRIBUTING.md"
+SPECIFIC: Final = "\n## Specific to this integration\n"
 MATRIX_VALUE: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) \}\}")
 MATRIX_TEST: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) == '([^']+)' \}\}")
 
@@ -178,6 +180,47 @@ def test_adoption_keeps_owned_files(template: Path, tmp_path: Path) -> None:
     render(template, project, skeleton=False)
     assert {(project / name).read_text() for name in OWNED} == {"own"}
     assert "hassio-harness" in (project / "renovate.json").read_text()
+
+
+@pytest.mark.parametrize("coverage", [95, 100])
+def test_contributing(template: Path, tmp_path: Path, coverage: int) -> None:
+    """The contributing guide describes the integration, and ends with its section."""
+    render(template, project := tmp_path / "project", coverage=coverage)
+    guide = (project / GUIDE).read_text()
+    assert "custom_components/demo_device`" in guide
+    assert f"{coverage}% in total." in guide
+    assert ("above 95%" in guide) is (coverage < 100)
+    assert guide.count(SPECIFIC) == 1
+    assert "\n## " not in guide.partition(SPECIFIC)[2]
+    assert "\n\n\n" not in guide
+
+
+def test_contributing_without_tests(template: Path, tmp_path: Path) -> None:
+    """The contributing guide of a repository without tests does not tell of them."""
+    render(template, project := tmp_path / "project", skeleton=False, run_tests=False)
+    guide = (project / GUIDE).read_text()
+    assert "\n## Tests\n" not in guide
+    assert "\n\n\n" not in guide
+
+
+def test_update_keeps_contributing_section(template: Path, tmp_path: Path) -> None:
+    """An update brings the shared guide, and keeps the section of the integration."""
+    render(template, project := tmp_path / "project")
+    git(project, "init", "--quiet")
+    own = "\n### Tests\n\nThe device is simulated.\n"
+    (guide := project / GUIDE).write_text(guide.read_text() + own)
+    commit(project)
+
+    source = template / f"template/{GUIDE}.jinja"
+    head, heading, tail = source.read_text().partition(SPECIFIC)
+    source.write_text(f"{head}## Added\n\nShared.\n{heading}{tail}")
+    commit(template, "v1.1.0")
+    copier.run_update(project, defaults=True, overwrite=True, quiet=True)
+
+    text = guide.read_text()
+    assert "## Added\n\nShared.\n" in text.partition(SPECIFIC)[0]
+    assert text.endswith(own)
+    assert not re.search("^<<<<<<<", text, re.MULTILINE)
 
 
 def test_update_keeps_local_changes(template: Path, tmp_path: Path) -> None:

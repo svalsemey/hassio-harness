@@ -7,7 +7,6 @@ _answers_file: .copier-answers.yml
 _skip_if_exists:
   - /.github/ISSUE_TEMPLATE
   - /.gitignore
-  - /CONTRIBUTING.md
   - /LICENSE
   - /README.md
   - /SECURITY.md
@@ -23,7 +22,6 @@ _exclude:
   - "{% if not run_tests %}/.github/workflows/preview.yml{% endif %}"
   - "{% if _copier_operation == 'update' %}/.github/ISSUE_TEMPLATE{% endif %}"
   - "{% if _copier_operation == 'update' %}/.gitignore{% endif %}"
-  - "{% if _copier_operation == 'update' %}/CONTRIBUTING.md{% endif %}"
   - "{% if _copier_operation == 'update' %}/LICENSE{% endif %}"
   - "{% if _copier_operation == 'update' %}/README.md{% endif %}"
   - "{% if _copier_operation == 'update' %}/SECURITY.md{% endif %}"

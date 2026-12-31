@@ -131,9 +131,14 @@ git diff
 ```
 
 The first copy replaces the managed files: the workflows, `renovate.json`,
-`pyproject.toml` and `FUNDING.yml`. Restore the additions specific to the
-integration (extra jobs, mypy overrides, coverage threshold) before committing:
-the later updates keep them. The files owned by the integration are left alone.
+`pyproject.toml`, `CONTRIBUTING.md` and `FUNDING.yml`. Restore the additions
+specific to the integration (extra jobs, mypy overrides, coverage threshold)
+before committing: the later updates keep them. The files owned by the
+integration are left alone.
+
+`CONTRIBUTING.md` ends with a section for what only concerns the integration.
+Write nothing specific above it, so that the updates of the shared part never
+conflict with it.
 
 The checks take new names, such as `Validate / hassfest`: replace the branch rules
 that require the former ones with those below.

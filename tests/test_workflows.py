@@ -238,10 +238,9 @@ def test_spared_tests() -> None:
     assert {step["if"] for step in others} == {"steps.content.outputs.tested != 'true'"}
 
 
-@pytest.mark.parametrize("name", ["tests", "validate"])
-def test_shared_tests(name: str) -> None:
-    """Both workflows run the same action, from the checkout of the harness."""
-    *_, harness, tests = read_steps(f"workflows/{name}.yml", "tests")
+def test_tests_action() -> None:
+    """The tests run the action of the harness, from its checkout."""
+    *_, harness, tests = read_steps("workflows/validate.yml", "tests")
     assert tests["uses"] == f"./{harness['with']['path']}/.github/actions/tests"
 
 

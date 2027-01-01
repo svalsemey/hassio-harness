@@ -17,7 +17,6 @@ per integration, with the managed files and the commit of the workflows.
 | Workflow | Content |
 | --- | --- |
 | Validate | hassfest, HACS, JSON files, mypy and pytest with coverage on the latest stable and on the minimum Home Assistant versions |
-| Tests | Another part of the tests, on the same versions, for an integration whose suite is long |
 | Preview | mypy and pytest on the development version of Home Assistant |
 | Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
 | Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
@@ -42,21 +41,16 @@ the very files that were tested, and the run it starts takes their result over
 in a few seconds. The tests run in full when the content differs, when its result
 is over a day old, and in every nightly or manual run.
 
-A suite that takes long is split: Validate keeps what the coverage needs, and the
-integration calls Tests for the rest, in a job of its own beside it in
-`validate.yml`. Both run at the same time, and a ruleset named after the
-integration requires the checks of the second.
+A suite that takes long is split in `validate.yml`: the tests the coverage needs,
+and the long ones, which then run at the same time on runners of their own. A
+ruleset named after the integration requires their checks, such as
+`Validate / Long tests (stable)`.
 
 ```yaml
-  long-tests:
-    name: Long tests
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-    uses: svalsemey/hassio-harness/.github/workflows/tests.yml@<commit> # <version>
     with:
-      pytest-args: -m long
+      domain: my_domain
+      pytest-args: --cov --cov-report=term-missing -m 'not long'
+      long-tests-args: -m long
 ```
 
 An integration that depends on cameras lists `PyTurboJPEG` in that file. Validate

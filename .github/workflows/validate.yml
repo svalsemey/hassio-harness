@@ -21,6 +21,10 @@ on:
         description: Arguments of pytest
         default: --cov --cov-report=term-missing
         type: string
+      long-tests-args:
+        description: Arguments of pytest that select the long tests, to run beside the others
+        default: ""
+        type: string
 
 permissions: {}
 
@@ -72,7 +76,7 @@ jobs:
         run: find hacs.json "custom_components/${DOMAIN}" -name '*.json' -print0 | xargs -0 -n1 jq empty
 
   tests:
-    name: Tests (${{ matrix.home-assistant }})
+    name: ${{ matrix.suite }} (${{ matrix.home-assistant }})
     if: inputs.run-tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -84,6 +88,7 @@ jobs:
       fail-fast: false
       matrix:
         home-assistant: [stable, minimum]
+        suite: ${{ fromJSON(inputs.long-tests-args != '' && '["Tests", "Long tests"]' || '["Tests"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,4 +106,4 @@ jobs:
         with:
           environment: ${{ matrix.home-assistant }}
           python-version: ${{ inputs.python-version }}
-          pytest-args: ${{ inputs.pytest-args }}
+          pytest-args: ${{ matrix.suite == 'Long tests' && inputs.long-tests-args || inputs.pytest-args }}

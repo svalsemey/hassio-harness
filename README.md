@@ -53,6 +53,9 @@ ruleset named after the integration requires their checks, such as
       long-tests-args: -m long
 ```
 
+No workflow names a Python version: each environment runs on the one of its
+version of Home Assistant, read from the `.python-version` file of its sources.
+
 An integration that depends on cameras lists `PyTurboJPEG` in that file. Validate
 and Preview then also install the JPEG library of the system it loads.
 
@@ -204,7 +207,7 @@ repository, then import its file again.
 ## Development
 
 ```shell
-uv venv .venv --python 3.14
+uv venv .venv --python "$(curl -sS https://raw.githubusercontent.com/home-assistant/core/master/.python-version)"
 VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
 .venv/bin/mypy
 .venv/bin/pytest

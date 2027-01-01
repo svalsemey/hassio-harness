@@ -9,10 +9,6 @@ on:
         description: Domain of the integration, folder name under custom_components
         required: true
         type: string
-      python-version:
-        description: Python version, which follows the one Home Assistant runs on
-        default: "3.14"
-        type: string
       run-tests:
         description: Whether the repository has tests to run
         default: true
@@ -105,5 +101,4 @@ jobs:
         uses: ./.harness/.github/actions/tests
         with:
           environment: ${{ matrix.home-assistant }}
-          python-version: ${{ inputs.python-version }}
           pytest-args: ${{ matrix.suite == 'Long tests' && inputs.long-tests-args || inputs.pytest-args }}

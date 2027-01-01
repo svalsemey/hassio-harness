@@ -26,6 +26,7 @@ from home_assistant import (
     HarnessError,
     minimum_version,
     package_constraints,
+    python_version,
     read_json,
     stable_version,
 )
@@ -103,11 +104,10 @@ def _run(*command: str, accepted: tuple[int, ...] = (0,)) -> str:
     return result.stdout
 
 
-def _audit_version(
-    requirements: Sequence[str], version: str, python_version: str
-) -> set[Finding]:
+def _audit_version(requirements: Sequence[str], version: str) -> set[Finding]:
     """Return the findings of the requirements on a Home Assistant version."""
     constraints = package_constraints(version)
+    python = python_version(version)
     held = frozenset(pinned_versions(constraints.splitlines()))
     findings: set[Finding] = set()
     with TemporaryDirectory() as folder:
@@ -118,7 +118,7 @@ def _audit_version(
             _run(
                 *("uv", "pip", "compile", str(source), "--output-file", str(resolved)),
                 *("--constraint", str(limits), "--resolution", resolution),
-                *("--python-version", python_version, "--no-annotate", "--quiet"),
+                *("--python-version", python, "--no-annotate", "--quiet"),
             )
             # pip-audit exits with 1 when it finds vulnerabilities, and also when
             # it fails, in which case it writes no report.
@@ -132,7 +132,7 @@ def _audit_version(
     return findings
 
 
-def audit(domain: str, python_version: str, ignored: frozenset[str]) -> int:
+def audit(domain: str, ignored: frozenset[str]) -> int:
     """Audit an integration, write the summary and return the exit code."""
     manifest = read_json(Path("custom_components", domain, "manifest.json"))
     if not (requirements := manifest.get("requirements")):
@@ -142,7 +142,7 @@ def audit(domain: str, python_version: str, ignored: frozenset[str]) -> int:
     findings = {
         finding
         for version in versions
-        for finding in _audit_version(requirements, version, python_version)
+        for finding in _audit_version(requirements, version)
         if ignored.isdisjoint(finding.vulnerability.split(" / "))
     }
     print(summary := format_summary(findings, versions))
@@ -156,13 +156,10 @@ def main() -> int:
     """Run the audit described by the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("domain")
-    parser.add_argument("--python-version", default="3.14")
     parser.add_argument("--ignore", nargs="*", default=(), metavar="ID")
     arguments = parser.parse_args()
     try:
-        return audit(
-            arguments.domain, arguments.python_version, frozenset(arguments.ignore)
-        )
+        return audit(arguments.domain, frozenset(arguments.ignore))
     except HarnessError as err:
         print(f"::error::{str(err).replace(chr(10), '%0A')}")
         return 2

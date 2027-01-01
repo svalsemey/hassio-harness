@@ -5,11 +5,13 @@ version declared in hacs.json, or the first release of pytest-homeassistant when
 that version is older. The development one is a checkout of Home Assistant.
 
 Two files describe the environment: the package constraints of that version, and
-the overrides that make the test requirements follow it, whatever they pin.
+the overrides that make the test requirements follow it, whatever they pin. The
+step also outputs the Python that version runs on, for the environment to come.
 """
 
 import argparse
 from collections.abc import Callable, Mapping
+import os
 from pathlib import Path
 import re
 import sys
@@ -17,9 +19,12 @@ import tomllib
 from typing import Final, NamedTuple
 
 from home_assistant import (
+    PYTHON_FILE,
     HarnessError,
     minimum_version,
     package_constraints,
+    python_series,
+    python_version,
     stable_version,
 )
 from requirement_names import package_name, pinned_versions
@@ -35,9 +40,10 @@ def _release(version: str) -> tuple[int, ...]:
 
 
 class Environment(NamedTuple):
-    """A Home Assistant version, its package constraints and its packages."""
+    """A Home Assistant version, its Python, package constraints and packages."""
 
     version: str
+    python: str
     constraints: str
     references: Mapping[str, str]
 
@@ -45,7 +51,10 @@ class Environment(NamedTuple):
 def _published(version: str) -> Environment:
     """Return the environment of a published version."""
     return Environment(
-        version, package_constraints(version), {_TEST_PACKAGE: f"=={version}"}
+        version,
+        python_version(version),
+        package_constraints(version),
+        {_TEST_PACKAGE: f"=={version}"},
     )
 
 
@@ -58,6 +67,7 @@ def _development(source: Path) -> Environment:
         raise HarnessError(f"{source} does not hold Home Assistant: {err}") from err
     return Environment(
         version,
+        python_series((source / PYTHON_FILE).read_text(encoding="utf-8")),
         (source / "homeassistant/package_constraints.txt").read_text(encoding="utf-8"),
         {
             _TEST_PACKAGE: f" @ {(source / 'packages' / _TEST_PACKAGE).as_uri()}",
@@ -122,12 +132,15 @@ def main() -> int:
             environment.constraints, encoding="utf-8"
         )
         (arguments.output / "overrides.txt").write_text(overrides, encoding="utf-8")
+        if path := os.environ.get("GITHUB_OUTPUT"):
+            with Path(path).open("a", encoding="utf-8") as file:
+                file.write(f"python={environment.python}\n")
     except (HarnessError, OSError, UnicodeDecodeError) as err:
         print(f"::error::{err}")
         return 2
     print(
         f"::notice::Tests on Home Assistant {environment.version} "
-        f"({arguments.environment})"
+        f"({arguments.environment}), Python {environment.python}"
     )
     return 0
 

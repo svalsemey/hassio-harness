@@ -5,11 +5,6 @@ name: Preview (reusable)
 
 on:
   workflow_call:
-    inputs:
-      python-version:
-        description: Python version, which follows the one Home Assistant runs on
-        default: "3.14"
-        type: string
 
 permissions: {}
 
@@ -39,11 +34,16 @@ jobs:
           ref: dev
           path: .core
           persist-credentials: false
+      - name: Select the packages and the Python version of Home Assistant
+        id: environment
+        run: >-
+          python3 .harness/scripts/select_environment.py development requirements_test.txt
+          --source .core --output "${RUNNER_TEMP}"
       # No cache: the other workflows never restore a package built here.
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: ${{ inputs.python-version }}
+          python-version: ${{ steps.environment.outputs.python }}
           activate-environment: true
           enable-cache: false
       # The names of the entities come from the translations, which the sources
@@ -55,11 +55,9 @@ jobs:
           python -m script.translations develop --all
       - name: Install the tests with the packages of Home Assistant
         id: install
-        run: |
-          python .harness/scripts/select_environment.py development requirements_test.txt \
-            --source .core --output "${RUNNER_TEMP}"
-          uv pip install --requirement requirements_test.txt \
-            --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
+        run: >-
+          uv pip install --requirement requirements_test.txt
+          --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
       # Importing the camera integration of Home Assistant loads this library of
       # the system, whose absence it reports as an error.
       - name: Install the JPEG library of the camera integration

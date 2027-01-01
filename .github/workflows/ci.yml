@@ -30,10 +30,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Find the Python version of Home Assistant
+        id: python
+        run: python3 scripts/stable_python.py
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14"
+          python-version: ${{ steps.python.outputs.version }}
           activate-environment: true
           enable-cache: false
       - name: Install the requirements
@@ -99,10 +102,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Find the Python version of Home Assistant
+        id: python
+        run: python3 scripts/stable_python.py
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14"
+          python-version: ${{ steps.python.outputs.version }}
           activate-environment: true
           enable-cache: false
       # The oldest minimum version keeps both environments apart.
@@ -125,13 +131,20 @@ jobs:
         run: >-
           uv run --no-project --python python --with "$(grep '^orjson==' homeassistant/package_constraints.txt)"
           python -m script.translations develop --all
-      - name: Install its tests with the packages of Home Assistant
+      - name: Select the packages and the Python version of Home Assistant
+        id: environment
         working-directory: ${{ runner.temp }}/project
         env:
           ENVIRONMENT: ${{ matrix.home-assistant }}
+        run: >-
+          python "${GITHUB_WORKSPACE}/scripts/select_environment.py" "${ENVIRONMENT}"
+          requirements_test.txt --source "${GITHUB_WORKSPACE}/.core" --output "${RUNNER_TEMP}"
+      - name: Install its tests with the packages of Home Assistant
+        working-directory: ${{ runner.temp }}/project
+        env:
+          PYTHON: ${{ steps.environment.outputs.python }}
         run: |
-          python "${GITHUB_WORKSPACE}/scripts/select_environment.py" "${ENVIRONMENT}" \
-            requirements_test.txt --source "${GITHUB_WORKSPACE}/.core" --output "${RUNNER_TEMP}"
+          uv venv --clear --python "${PYTHON}" "${VIRTUAL_ENV}"
           uv pip install --requirement requirements_test.txt \
             --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
       - name: Check its typing and run its tests

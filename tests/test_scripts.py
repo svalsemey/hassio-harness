@@ -1,5 +1,6 @@
 """Tests of the scripts run by the reusable workflows."""
 
+from datetime import UTC, datetime, timedelta
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
@@ -12,6 +13,9 @@ from zipfile import ZipFile
 
 import audit_requirements as audit
 import build_release as release
+import check_commit
+import find_tested_content as content
+import github_api
 import home_assistant
 from home_assistant import HarnessError
 import pytest
@@ -348,3 +352,233 @@ def test_release_symlink(integration: Path) -> None:
     (source / "link").symlink_to("/etc/hostname")
     with pytest.raises(release.ReleaseError):
         release.build_archive(source, integration / "a.zip")
+
+
+COMMIT = "c" * 40
+HEAD = "d" * 40
+VALIDATE = ".github/workflows/validate.yml"
+SECURITY = ".github/workflows/security.yml"
+
+
+def run(path: str, event: str, conclusion: str | None, hour: int = 1) -> dict[str, Any]:
+    """Return a run of a workflow as the API lists it, started at an hour of the day."""
+    return {
+        "path": path,
+        "event": event,
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+        "run_started_at": f"2026-12-31T{hour:02}:00:00Z",
+        "updated_at": (datetime.now(UTC) - timedelta(hours=hour)).isoformat(),
+        "html_url": f"{URL}/{hour}",
+    }
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+    """Return the answers of the API: an up-to-date pull request, tested then merged."""
+    for name, value in {
+        "GITHUB_API_URL": URL,
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_REF_NAME": "main",
+        "GITHUB_SHA": COMMIT,
+        "GITHUB_WORKFLOW_REF": f"owner/demo/{VALIDATE}@refs/heads/main",
+        "GH_REPO": "owner/demo",
+        "GH_TOKEN": "token",
+    }.items():
+        monkeypatch.setenv(name, value)
+    tree = {"tree": {"sha": "same"}}
+    answers: dict[str, Any] = {
+        f"commits/{COMMIT}/pulls": [
+            {"merged_at": None, "merge_commit_sha": COMMIT, "head": {"sha": "other"}},
+            {"merged_at": "now", "merge_commit_sha": COMMIT, "head": {"sha": HEAD}},
+        ],
+        f"commits/{COMMIT}": {"parents": [{"sha": "base"}], "commit": tree},
+        f"commits/{HEAD}": {"parents": [], "commit": dict(tree)},
+        f"compare/base...{HEAD}": {"behind_by": 0},
+        "runs": [
+            run(SECURITY, "pull_request", "failure", 3),
+            run(VALIDATE, "pull_request", "success", 2),
+            run(VALIDATE, "pull_request", "failure", 1),
+        ],
+    }
+
+    def answer(url: str, headers: dict[str, str]) -> str:
+        """Return the answer to a request, the runs being wrapped as the API does."""
+        assert headers["Authorization"] == "Bearer token"
+        path = url.removeprefix(f"{URL}/repos/owner/demo/")
+        if not path.startswith("actions/runs?"):
+            return json.dumps(answers[path])
+        runs = answers["runs"]
+        return json.dumps(
+            {"workflow_runs": runs, "total_count": answers.get("total", len(runs))}
+        )
+
+    monkeypatch.setattr(github_api, "fetch", answer)
+    return answers
+
+
+def spares_tests(tmp_path: Path) -> bool:
+    """Return whether the script spares the tests of the commit."""
+    assert content.main() == 0
+    return (tmp_path / "output").read_text() == "tested=true\n"
+
+
+def test_same_content(
+    api: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The content an up-to-date pull request has tested is not tested again."""
+    assert spares_tests(tmp_path)
+    assert f"{URL}/2" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({f"commits/{COMMIT}/pulls": []}, id="pushed-directly"),
+        pytest.param({f"compare/base...{HEAD}": {"behind_by": 1}}, id="outdated"),
+        pytest.param(
+            {f"commits/{HEAD}": {"commit": {"tree": {"sha": "other"}}}},
+            id="other-content",
+        ),
+        pytest.param(
+            {
+                f"commits/{COMMIT}": {
+                    "parents": [{"sha": "base"}, {"sha": "second"}],
+                    "commit": {"tree": {"sha": "same"}},
+                }
+            },
+            id="merge-commit",
+        ),
+        pytest.param({"runs": []}, id="never-tested"),
+        pytest.param(
+            {"runs": [run(SECURITY, "pull_request", "success")]}, id="other-workflow"
+        ),
+        pytest.param(
+            {
+                "runs": [
+                    run(VALIDATE, "pull_request", "success", 1),
+                    run(VALIDATE, "pull_request", "failure", 2),
+                ]
+            },
+            id="failed-since",
+        ),
+        pytest.param(
+            {"runs": [run(VALIDATE, "pull_request", None)]}, id="still-running"
+        ),
+        pytest.param(
+            {
+                "runs": [
+                    run(VALIDATE, "pull_request", "success")
+                    | {"updated_at": "2026-01-01T00:00:00Z"}
+                ]
+            },
+            id="too-old",
+        ),
+    ],
+)
+def test_content_to_test(
+    api: dict[str, Any], tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    """Any content without a recent success of its own is tested."""
+    api.update(changes)
+    assert not spares_tests(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "changes", [{"total": 101}, {f"commits/{COMMIT}": {}}, {f"commits/{HEAD}": None}]
+)
+def test_content_unknown(
+    api: dict[str, Any],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    changes: dict[str, Any],
+) -> None:
+    """The tests run, and the run tells why, when the API does not answer as expected."""
+    api.update(changes)
+    assert not spares_tests(tmp_path)
+    assert capsys.readouterr().out.startswith("::warning::The tests run")
+
+
+@pytest.mark.parametrize(
+    ("runs", "errors"),
+    [
+        pytest.param(
+            [(VALIDATE, "success", 1), (SECURITY, "success", 1)], [], id="passed"
+        ),
+        pytest.param(
+            [(SECURITY, "success", 1)],
+            [f"{VALIDATE} has not run on this commit"],
+            id="never-validated",
+        ),
+        pytest.param(
+            [(VALIDATE, None, 2), (SECURITY, "cancelled", 3)],
+            [
+                f"{SECURITY} ended with cancelled: {URL}/3",
+                f"{VALIDATE} has not finished: {URL}/2",
+            ],
+            id="unfinished",
+        ),
+        pytest.param(
+            [
+                (VALIDATE, "success", 1),
+                (SECURITY, "success", 1),
+                (".github/workflows/own.yml", "failure", 4),
+            ],
+            [f".github/workflows/own.yml ended with failure: {URL}/4"],
+            id="own-workflow",
+        ),
+    ],
+)
+def test_release_checks(
+    api: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    runs: list[tuple[str, str | None, int]],
+    errors: list[str],
+) -> None:
+    """A commit is released once every workflow its push started has passed."""
+    api["runs"] = [
+        run(path, "push", conclusion, hour) for path, conclusion, hour in runs
+    ]
+    assert check_commit.main() == bool(errors)
+    assert capsys.readouterr().out.splitlines() == [
+        f"::error::{error}" for error in errors
+    ]
+
+
+@pytest.mark.parametrize(
+    ("event", "conclusion", "refused"),
+    [
+        pytest.param("schedule", "failure", True, id="nightly-failure"),
+        pytest.param("workflow_dispatch", "success", False, id="manual-success"),
+        pytest.param("pull_request", "failure", False, id="pull-request"),
+    ],
+)
+def test_release_latest_run(
+    api: dict[str, Any], event: str, conclusion: str, refused: bool
+) -> None:
+    """The latest run of the branch counts, whatever started it."""
+    api["runs"] = [
+        run(VALIDATE, event, conclusion, 2),
+        run(VALIDATE, "push", "success", 1),
+        run(SECURITY, "push", "success", 1),
+        run(".github/workflows/nightly.yml", "schedule", "failure", 3),
+    ]
+    assert check_commit.main() == refused
+
+
+def test_release_unknown(
+    api: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nothing is released when the results are incomplete."""
+    api["total"] = 101
+    assert check_commit.main() == 1
+    assert "The results of the workflows are unknown" in capsys.readouterr().out
+
+
+def test_api_without_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing variable is named."""
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_API_URL", URL)
+    monkeypatch.setenv("GH_REPO", "owner/demo")
+    with pytest.raises(HarnessError, match="GH_TOKEN"):
+        github_api.read("pulls")

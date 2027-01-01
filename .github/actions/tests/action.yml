@@ -1,0 +1,72 @@
+name: Tests of an integration
+description: Typing and tests of an integration on a version of Home Assistant
+
+# The workflows of the harness check it out under .harness, then run this
+# action from there. On the default branch, the content a pull request has
+# already tested is not tested again; the nightly and manual runs always are
+# complete.
+
+inputs:
+  environment:
+    description: Home Assistant version to test, stable or minimum
+    required: true
+  python-version:
+    description: Python version, which follows the one Home Assistant runs on
+    required: true
+  pytest-args:
+    description: Arguments of pytest
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Look for the tests of the same content
+      id: content
+      if: github.event_name == 'push'
+      shell: bash
+      env:
+        GH_REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 .harness/scripts/find_tested_content.py
+    - name: Set up uv and Python
+      if: steps.content.outputs.tested != 'true'
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+        activate-environment: true
+        enable-cache: true
+        cache-dependency-glob: requirements_test.txt
+        cache-suffix: ${{ inputs.environment }}
+    - name: Install the tests with the packages of Home Assistant
+      if: steps.content.outputs.tested != 'true'
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        python .harness/scripts/select_environment.py "${ENVIRONMENT}" requirements_test.txt \
+          --output "${RUNNER_TEMP}"
+        uv pip install --requirement requirements_test.txt \
+          --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
+    # Importing the camera integration of Home Assistant loads this library of
+    # the system, whose absence it reports as an error.
+    - name: Install the JPEG library of the camera integration
+      if: steps.content.outputs.tested != 'true'
+      shell: bash
+      run: |
+        if uv pip show --quiet PyTurboJPEG; then
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes --no-install-recommends libturbojpeg0
+        fi
+    - name: Check typing
+      if: steps.content.outputs.tested != 'true'
+      shell: bash
+      run: mypy
+    # The snapshots describe the entities on the stable version. An older one
+    # may lack attributes: the minimum environment rewrites its own copy, and
+    # only checks the other assertions.
+    - name: Run the tests
+      if: steps.content.outputs.tested != 'true'
+      shell: bash
+      env:
+        PYTEST_ADDOPTS: ${{ inputs.pytest-args }} ${{ inputs.environment == 'minimum' && '--snapshot-update' || '' }}
+      run: pytest

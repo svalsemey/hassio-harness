@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     steps:
       # The tag of the release is created on the commit that is built.
@@ -37,6 +38,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .harness
           persist-credentials: false
+      - name: Check the workflows of the commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .harness/scripts/check_commit.py
       - name: Check the versions and build the archive
         id: build
         env:

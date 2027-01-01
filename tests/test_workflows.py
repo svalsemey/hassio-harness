@@ -21,6 +21,7 @@ if [[ "$1" == api ]]; then
     */releases\\?*) answer=releases ;;
     */git/matching-refs/tags/*) answer=tags ;;
     */releases/tags/*) answer=release ;;
+    */pulls/7/files\\?*) answer=files ;;
   esac
   [[ "$3" == --jq ]]
   exec jq --raw-output "$4" "${folder}/${answer}.json"
@@ -29,12 +30,24 @@ echo "$*" >> "${folder}/calls"
 """
 
 
+def read_steps(path: str, job: str | None = None) -> list[dict[str, Any]]:
+    """Return the steps of a job of a workflow, or those of an action."""
+    content = yaml.safe_load((ROOT / ".github" / path).read_text())
+    steps: list[dict[str, Any]] = (content["jobs"][job] if job else content["runs"])[
+        "steps"
+    ]
+    return steps
+
+
 def run_step(
-    folder: Path, step: str, tag: str, **answers: Any
+    folder: Path,
+    step: str,
+    tag: str = "",
+    job: tuple[str, str] = ("release.yml", "release"),
+    **answers: Any,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a step of the release workflow against the answers of the GitHub API."""
-    workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
-    steps = workflow["jobs"]["release"]["steps"]
+    """Run a step of a workflow against the answers of the GitHub API."""
+    steps = read_steps(f"workflows/{job[0]}", job[1])
     (script,) = (entry["run"] for entry in steps if entry.get("id") == step)
     (folder / "gh").write_text(GH)
     (folder / "gh").chmod(0o755)
@@ -47,6 +60,7 @@ def run_step(
             "DOMAIN": "demo",
             "GH_REPO": "owner/demo",
             "GITHUB_SHA": COMMIT,
+            "PULL": "7",
             "TAG": tag,
         },
         check=False,
@@ -182,3 +196,59 @@ def test_suppressed_alerts(tmp_path: Path) -> None:
     assert json.loads((tmp_path / "python.sarif").read_text()) == {
         "runs": [{"results": kept}]
     }
+
+
+@pytest.mark.parametrize(
+    ("files", "count"),
+    [
+        (
+            [
+                {"filename": "custom_components/demo/api.py"},
+                {"filename": "docs/tests/a"},
+            ],
+            0,
+        ),
+        (
+            [
+                {"filename": "tests/test_init.py"},
+                {"filename": ".github/workflows/validate.yml"},
+                {"filename": "old.py", "previous_filename": "tests/old.py"},
+                {"filename": "pyproject.toml"},
+                {"filename": "README.md"},
+            ],
+            4,
+        ),
+    ],
+)
+def test_checks_changed_from_a_fork(
+    tmp_path: Path, files: list[dict[str, str]], count: int
+) -> None:
+    """A pull request of a fork that changes what judges it raises a warning."""
+    result = run_step(tmp_path, "fork", job=("security.yml", "code"), files=files)
+    assert result.returncode == 0
+    title = "::warning title=Checks changed from a fork::"
+    assert result.stdout.startswith(f"{title}{count} files") is bool(count)
+    assert bool(result.stdout) is bool(count)
+
+
+def test_spared_tests() -> None:
+    """A pull request, a nightly and a manual run never spare any test."""
+    first, *others = read_steps("actions/tests/action.yml")
+    assert first["if"] == "github.event_name == 'push'"
+    assert {step["if"] for step in others} == {"steps.content.outputs.tested != 'true'"}
+
+
+@pytest.mark.parametrize("name", ["tests", "validate"])
+def test_shared_tests(name: str) -> None:
+    """Both workflows run the same action, from the checkout of the harness."""
+    *_, harness, tests = read_steps(f"workflows/{name}.yml", "tests")
+    assert tests["uses"] == f"./{harness['with']['path']}/.github/actions/tests"
+
+
+def test_release_is_checked_first() -> None:
+    """The workflows of the commit are checked before anything is built."""
+    steps = read_steps("workflows/release.yml", "release")
+    scripts = [step.get("run", "") for step in steps]
+    (check,) = (i for i, run in enumerate(scripts) if "check_commit.py" in run)
+    (build,) = (i for i, run in enumerate(scripts) if "build_release.py" in run)
+    assert check < build

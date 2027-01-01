@@ -17,10 +17,11 @@ per integration, with the managed files and the commit of the workflows.
 | Workflow | Content |
 | --- | --- |
 | Validate | hassfest, HACS, JSON files, mypy and pytest with coverage on the latest stable and on the minimum Home Assistant versions |
+| Tests | Another part of the tests, on the same versions, for an integration whose suite is long |
 | Preview | mypy and pytest on the development version of Home Assistant |
 | Security | Audit of the runtime dependencies, Bandit, zizmor, CodeQL |
 | Requirements | Installation and import in the official stable and beta images, on amd64 and arm64 |
-| Release | Run by hand: check of the versions, HACS archive added to the draft release, then publication |
+| Release | Run by hand: check of the workflows of the commit and of the versions, HACS archive added to the draft release, then publication |
 
 ### Tests
 
@@ -34,6 +35,29 @@ Validate runs the tests twice, on every change and every day:
 2026.11.0 is the first release of `pytest-homeassistant`. Both environments hold
 the packages at the versions Home Assistant pins, whatever `requirements_test.txt`
 says: leave `pytest-homeassistant` and those packages unpinned there.
+
+Each content is tested once. A pull request runs every test, and the ruleset only
+lets it be merged when it is up to date with the default branch: the merge gives
+the very files that were tested, and the run it starts takes their result over
+in a few seconds. The tests run in full when the content differs, when its result
+is over a day old, and in every nightly or manual run.
+
+A suite that takes long is split: Validate keeps what the coverage needs, and the
+integration calls Tests for the rest, in a job of its own beside it in
+`validate.yml`. Both run at the same time, and a ruleset named after the
+integration requires the checks of the second.
+
+```yaml
+  long-tests:
+    name: Long tests
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: svalsemey/hassio-harness/.github/workflows/tests.yml@<commit> # <version>
+    with:
+      pytest-args: -m long
+```
 
 An integration that depends on cameras lists `PyTurboJPEG` in that file. Validate
 and Preview then also install the JPEG library of the system it loads.
@@ -63,7 +87,9 @@ it is published:
 
 The workflow builds the archive, adds it to the draft, then publishes it, which
 creates the tag on the commit of the archive. It publishes nothing when the draft
-is missing or when the tag already exists. A version with a suffix, such as
+is missing, when the tag already exists, or when a workflow that the commit
+started has not passed. The latest run counts, the nightly ones included: run a
+workflow again once its failure is solved. A version with a suffix, such as
 `1.2.3-beta.1`, is published as a pre-release. A warning tells when the published
 release is not immutable.
 
@@ -109,6 +135,10 @@ reporting enabled, as `SECURITY.md` sends the reports there, Dependabot alerts
 enabled for Renovate, and the CodeQL default setup disabled, as it conflicts with
 this workflow. In the general settings, release immutability is enabled: a
 published release keeps its tag and its files.
+
+A pull request from a fork brings the tests and the workflows that judge it.
+Security warns when it changes them: read these changes before trusting the other
+checks.
 
 ## New integration
 
@@ -156,7 +186,10 @@ repository:
 | `rulesets/harness.json` | This repository | Pull request, checks, CodeQL |
 
 The last two require a pull request merged by squash, the checks that run on
-every pull request, and no CodeQL alert of high severity or above. The checks of
+every pull request, a branch up to date with the default one, and no CodeQL alert
+of high severity or above. Two pull requests that pass apart can break each other:
+once the first is merged, the second is updated and tested again before its own
+merge. The checks of
 Requirements and Preview are left out, as they do not run on every pull request:
 a required check that does not run blocks the merge.
 

@@ -19,7 +19,9 @@ jobs:
   validate:
     name: Validate
     permissions:
+      actions: read
       contents: read
+      pull-requests: read
     uses: {{ harness }}/.github/workflows/validate.yml@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
     with:
       domain: {{ domain }}

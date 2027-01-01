@@ -64,7 +64,26 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
+      # A pull request is judged by the tests and the workflows it brings. When
+      # it comes from a fork, they prove nothing until their changes are read.
+      - name: Point out the checks changed from a fork
+        id: fork
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: |
+          files="$(gh api "repos/${GH_REPO}/pulls/${PULL}/files?per_page=100" \
+            --jq '.[] | .filename, .previous_filename // empty' --paginate)"
+          count="$(grep -cE '^(\.github/|tests/|(hacs\.json|pyproject\.toml|requirements_test\.txt)$)' <<< "${files}" || true)"
+          if [[ "${count}" != 0 ]]; then
+            echo "::warning title=Checks changed from a fork::${count} files of this pull request change the tests or the workflows that judge it: read them before trusting the other checks"
+          fi
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

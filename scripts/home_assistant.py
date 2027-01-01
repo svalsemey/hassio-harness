@@ -1,5 +1,6 @@
 """Versions and package constraints published by Home Assistant."""
 
+from collections.abc import Mapping
 from http import HTTPStatus
 from http.client import HTTPException
 import json
@@ -9,7 +10,7 @@ import sys
 from time import sleep
 from typing import Any, Final
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 _CONSTRAINTS_URL: Final = (
     "https://raw.githubusercontent.com/home-assistant/core/"
@@ -39,13 +40,14 @@ def _is_transient(err: Exception) -> bool:
     return isinstance(err, (HTTPException, OSError))
 
 
-def fetch(url: str) -> str:
+def fetch(url: str, headers: Mapping[str, str] = {}) -> str:
     """Return the text served at an HTTPS address, despite a passing failure."""
     delays = iter(_RETRY_DELAYS_S)
     while True:
         try:
-            # Every address is built from the HTTPS constants of this module.
-            with urlopen(url, timeout=_TIMEOUT_S) as response:  # nosec B310
+            # Every address is an HTTPS one, from a constant or from GitHub.
+            request = Request(url, headers=dict(headers))  # nosec B310
+            with urlopen(request, timeout=_TIMEOUT_S) as response:  # nosec B310
                 return str(response.read().decode("utf-8"))
         except (HTTPException, OSError, UnicodeDecodeError) as err:
             if not _is_transient(err) or (delay := next(delays, None)) is None:

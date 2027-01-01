@@ -126,16 +126,29 @@ results it sends, and tells it in a notice of the run. This holds for Python onl
 Test dependencies are not audited, as they never reach a user; Renovate still
 proposes their security fixes.
 
-Settings to check once in each repository, this one included, under Advanced
-Security: secret scanning and push protection enabled, private vulnerability
-reporting enabled, as `SECURITY.md` sends the reports there, Dependabot alerts
-enabled for Renovate, and the CodeQL default setup disabled, as it conflicts with
-this workflow. In the general settings, release immutability is enabled: a
-published release keeps its tag and its files.
+Settings to check once in each repository, this one included:
 
-A pull request from a fork brings the tests and the workflows that judge it.
-Security warns when it changes them: read these changes before trusting the other
-checks.
+- Advanced Security: secret scanning and push protection enabled, private
+  vulnerability reporting enabled, as `SECURITY.md` sends the reports there,
+  Dependabot alerts enabled for Renovate, and the CodeQL default setup disabled,
+  as it conflicts with this workflow.
+- General: release immutability enabled, so that a published release keeps its tag
+  and its files.
+- Actions, General, Approval for running fork pull request workflows from
+  contributors: approval required for all external contributors. By default, GitHub
+  only asks for it before the first contribution of each of them.
+
+The last one is also set with the GitHub CLI, as an administrator of the
+repository:
+
+```shell
+gh api --method PUT repos/svalsemey/my-integration/actions/permissions/fork-pr-contributor-approval \
+  -f approval_policy=all_external_contributors
+```
+
+A pull request from a fork brings the tests and the workflows that judge it. Read
+its changes before approving their run. Security then warns when it touches them:
+the other checks prove nothing until these changes are read.
 
 ## New integration
 

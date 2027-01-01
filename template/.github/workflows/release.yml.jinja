@@ -13,6 +13,7 @@ jobs:
   release:
     name: Release
     permissions:
+      actions: read
       contents: write
     uses: {{ harness }}/.github/workflows/release.yml@{{ _copier_conf.vcs_ref_hash }} # {{ _copier_answers._commit }}
     with:

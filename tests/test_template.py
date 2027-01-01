@@ -86,6 +86,10 @@ def test_render(template: Path, tmp_path: Path, answers: dict[str, Any]) -> None
         # PyYAML reads the on key as a boolean.
         inputs = yaml.safe_load(called.read_text())[True]["workflow_call"]["inputs"]
         assert job.get("with", {}).keys() <= inputs.keys()
+        # A job asking for more than its caller grants stops the whole workflow.
+        granted = job["permissions"].items()
+        for needed in yaml.safe_load(called.read_text())["jobs"].values():
+            assert needed["permissions"].items() <= granted
     for path in project.rglob("*.json"):
         json.loads(path.read_text())
     assert (project / "custom_components").exists() is answers.get("skeleton", True)
@@ -139,6 +143,14 @@ def required_checks(name: str) -> list[str]:
     required = rule["parameters"]["required_status_checks"]
     assert {check["integration_id"] for check in required} == {GITHUB_ACTIONS}
     return sorted(check["context"] for check in required)
+
+
+@pytest.mark.parametrize("name", ["harness", "integration"])
+def test_rulesets_require_an_up_to_date_branch(name: str) -> None:
+    """What is merged is what was tested, whatever was merged meanwhile."""
+    rules = json.loads((ROOT / f"rulesets/{name}.json").read_text())["rules"]
+    (rule,) = (rule for rule in rules if rule["type"] == "required_status_checks")
+    assert rule["parameters"]["strict_required_status_checks_policy"] is True
 
 
 def test_harness_ruleset() -> None:

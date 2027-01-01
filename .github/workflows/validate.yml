@@ -77,7 +77,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
@@ -94,36 +96,9 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .harness
           persist-credentials: false
-      - name: Set up uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: ${{ inputs.python-version }}
-          activate-environment: true
-          enable-cache: true
-          cache-dependency-glob: requirements_test.txt
-          cache-suffix: ${{ matrix.home-assistant }}
-      - name: Install the tests with the packages of Home Assistant
-        env:
-          ENVIRONMENT: ${{ matrix.home-assistant }}
-        run: |
-          python .harness/scripts/select_environment.py "${ENVIRONMENT}" requirements_test.txt \
-            --output "${RUNNER_TEMP}"
-          uv pip install --requirement requirements_test.txt \
-            --constraint "${RUNNER_TEMP}/constraints.txt" --override "${RUNNER_TEMP}/overrides.txt"
-      # Importing the camera integration of Home Assistant loads this library of
-      # the system, whose absence it reports as an error.
-      - name: Install the JPEG library of the camera integration
-        run: |
-          if uv pip show --quiet PyTurboJPEG; then
-            sudo apt-get update --quiet
-            sudo apt-get install --quiet --yes --no-install-recommends libturbojpeg0
-          fi
-      - name: Check typing
-        run: mypy
-      # The snapshots describe the entities on the stable version. An older one
-      # may lack attributes: the minimum environment rewrites its own copy, and
-      # only checks the other assertions.
       - name: Run the tests
-        env:
-          PYTEST_ADDOPTS: ${{ inputs.pytest-args }} ${{ matrix.home-assistant == 'minimum' && '--snapshot-update' || '' }}
-        run: pytest
+        uses: ./.harness/.github/actions/tests
+        with:
+          environment: ${{ matrix.home-assistant }}
+          python-version: ${{ inputs.python-version }}
+          pytest-args: ${{ inputs.pytest-args }}

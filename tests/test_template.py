@@ -86,8 +86,8 @@ def test_render(template: Path, tmp_path: Path, answers: dict[str, Any]) -> None
         assert f"@{sha} # v1.0.0\n" in text
         called = template / path.removeprefix("svalsemey/hassio-harness/")
         # PyYAML reads the on key as a boolean.
-        inputs = yaml.safe_load(called.read_text())[True]["workflow_call"]["inputs"]
-        assert job.get("with", {}).keys() <= inputs.keys()
+        call = yaml.safe_load(called.read_text())[True]["workflow_call"] or {}
+        assert job.get("with", {}).keys() <= call.get("inputs", {}).keys()
         # A job asking for more than its caller grants stops the whole workflow.
         granted = job["permissions"].items()
         for needed in yaml.safe_load(called.read_text())["jobs"].values():

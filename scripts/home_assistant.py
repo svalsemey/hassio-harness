@@ -12,11 +12,14 @@ from typing import Any, Final
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-_CONSTRAINTS_URL: Final = (
-    "https://raw.githubusercontent.com/home-assistant/core/"
-    "{version}/homeassistant/package_constraints.txt"
+_SOURCE_URL: Final = (
+    "https://raw.githubusercontent.com/home-assistant/core/{version}/{path}"
 )
+_CONSTRAINTS_PATH: Final = "homeassistant/package_constraints.txt"
+# File of the sources of Home Assistant that names the Python it runs on.
+PYTHON_FILE: Final = ".python-version"
 _PYPI_URL: Final = "https://pypi.org/pypi/{package}/json"
+_PYTHON: Final = re.compile(r"(3\.\d+)(?:\.\d+)?\s*")
 _RETRY_DELAYS_S: Final = (2, 10, 30)
 _TIMEOUT_S: Final = 30
 _VERSION: Final = re.compile(r"\d{4}\.\d{1,2}(?:\.\d+(?:b\d+)?)?")
@@ -85,4 +88,20 @@ def stable_version(package: str = "homeassistant") -> str:
 
 def package_constraints(version: str) -> str:
     """Return the package constraints of a Home Assistant version."""
-    return fetch(_CONSTRAINTS_URL.format(version=core_version(version)))
+    return fetch(
+        _SOURCE_URL.format(version=core_version(version), path=_CONSTRAINTS_PATH)
+    )
+
+
+def python_series(content: str) -> str:
+    """Return the Python series of a version file, 3.14.10 being 3.14."""
+    if (match := _PYTHON.fullmatch(content)) is None:
+        raise HarnessError(f"Invalid Python version: {content!r}")
+    return match[1]
+
+
+def python_version(version: str) -> str:
+    """Return the Python series a Home Assistant version runs on."""
+    return python_series(
+        fetch(_SOURCE_URL.format(version=core_version(version), path=PYTHON_FILE))
+    )

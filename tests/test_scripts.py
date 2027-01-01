@@ -21,6 +21,7 @@ from home_assistant import HarnessError
 import pytest
 from requirement_names import package_name, pinned_versions
 import select_environment as environment
+import stable_python
 
 DOMAIN = "demo"
 URL = "https://example.com"
@@ -102,6 +103,7 @@ def test_build_overrides(requirements: str, overrides: str) -> None:
     """Home Assistant sets the versions it pins, and leaves the other ones."""
     selected = environment.Environment(
         "2026.12.3",
+        "3.14",
         "# Comment\nav==19.0.0\nnumpy==2.3.2\nhabluetooth==7.1.2\nmypy>=2\n",
         {"pytest-homeassistant": "==2026.12.3"},
     )
@@ -112,7 +114,7 @@ def test_build_overrides_without_home_assistant() -> None:
     """Tests that would not run on the selected version are refused."""
     with pytest.raises(HarnessError):
         environment.build_overrides(
-            "pytest\n", environment.Environment("2026.12.3", "", {})
+            "pytest\n", environment.Environment("2026.12.3", "3.14", "", {})
         )
 
 
@@ -136,21 +138,30 @@ def test_select_environment(
     write(integration / "hacs.json", homeassistant=minimum)
     (integration / "requirements_test.txt").write_text("pytest-homeassistant\n")
     pypi = '{"info": {"version": "2026.12.3"}}'
+    python = f"https://raw.githubusercontent.com/home-assistant/core/{version}/.python-version"
     monkeypatch.setattr(
-        home_assistant, "fetch", lambda url: pypi if "pypi" in url else f"# {url}"
+        home_assistant,
+        "fetch",
+        lambda url: (
+            pypi if "pypi" in url else {python: "3.15.2\n"}.get(url, f"# {url}")
+        ),
     )
+    monkeypatch.setenv("GITHUB_OUTPUT", str(integration / "output"))
     arguments = ["select", name, "requirements_test.txt", "--output", str(integration)]
     monkeypatch.setattr("sys.argv", arguments)
     assert environment.main() == 0
     assert f"/{version}/" in (integration / "constraints.txt").read_text()
     overrides = (integration / "overrides.txt").read_text()
     assert overrides == f"pytest-homeassistant=={version}\n"
+    assert (integration / "output").read_text() == "python=3.15\n"
 
 
 def test_select_development(integration: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The development environment comes from the checkout, with its constraints."""
     (core := integration / "my core" / "homeassistant").mkdir(parents=True)
     (core / "package_constraints.txt").write_text("av==20.0.0\n")
+    (core.parent / ".python-version").write_text("3.15\n")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(integration / "output"))
     (core.parent / "pyproject.toml").write_text('[project]\nversion = "2027.1.0.dev0"')
     (integration / "requirements_test.txt").write_text(
         "pytest-homeassistant[bluetooth]==2026.11.3\nav\n"
@@ -160,6 +171,7 @@ def test_select_development(integration: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("sys.argv", arguments)
     assert environment.main() == 0
     assert (integration / "constraints.txt").read_text() == "av==20.0.0\n"
+    assert (integration / "output").read_text() == "python=3.15\n"
     source = core.parent.as_uri()
     assert "my%20core" in source
     assert set((integration / "overrides.txt").read_text().splitlines()) == {
@@ -293,7 +305,15 @@ def test_audit(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     pypi = '{"info": {"version": "2026.12.3"}}'
     monkeypatch.setattr(
-        home_assistant, "fetch", lambda url: pypi if "pypi" in url else constraints
+        home_assistant,
+        "fetch",
+        lambda url: (
+            pypi
+            if "pypi" in url
+            else "3.14.10\n"
+            if url.endswith(".python-version")
+            else constraints
+        ),
     )
     monkeypatch.setattr(
         audit,
@@ -302,7 +322,7 @@ def test_audit(
             report(*vulnerabilities) if command[0] == "pip-audit" else ""
         ),
     )
-    assert audit.audit(DOMAIN, "3.14", frozenset(ignored)) == code
+    assert audit.audit(DOMAIN, frozenset(ignored)) == code
     assert "2026.9.0, 2026.12.3" in summary.read_text()
 
 
@@ -352,6 +372,24 @@ def test_release_symlink(integration: Path) -> None:
     (source / "link").symlink_to("/etc/hostname")
     with pytest.raises(release.ReleaseError):
         release.build_archive(source, integration / "a.zip")
+
+
+@pytest.mark.parametrize(
+    "content", ["3.15", "3.15.0\n", "3.15.0rc1", "", "2.7.18", "<html>"]
+)
+def test_stable_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str
+) -> None:
+    """The version comes from the sources of Home Assistant, or the script fails."""
+    pypi = '{"info": {"version": "2026.12.3"}}'
+    monkeypatch.setattr(
+        home_assistant, "fetch", lambda url: pypi if "pypi" in url else content
+    )
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output := tmp_path / "output"))
+    valid = content.startswith("3.15") and "rc" not in content
+    assert stable_python.main() == (not valid)
+    assert output.exists() is valid
+    assert not valid or output.read_text() == "version=3.15\n"
 
 
 COMMIT = "c" * 40

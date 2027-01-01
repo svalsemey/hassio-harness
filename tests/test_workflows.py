@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from typing import Any, Final
 
@@ -251,3 +252,18 @@ def test_release_is_checked_first() -> None:
     (check,) = (i for i, run in enumerate(scripts) if "check_commit.py" in run)
     (build,) = (i for i, run in enumerate(scripts) if "build_release.py" in run)
     assert check < build
+
+
+def test_no_python_version() -> None:
+    """No workflow nor setting names the Python version Home Assistant chooses."""
+    paths = [
+        *(ROOT / ".github").rglob("*.yml"),
+        *(ROOT / "template").rglob("*.yml.jinja"),
+        *ROOT.glob("**/pyproject.toml*"),
+        *ROOT.glob("template/*.md.jinja"),
+    ]
+    assert not [
+        str(path.relative_to(ROOT))
+        for path in paths
+        if ".venv" not in path.parts and re.search(r"\b3\.1\d\b", path.read_text())
+    ]

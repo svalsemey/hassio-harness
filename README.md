@@ -75,7 +75,8 @@ Assistant versions, then queries [OSV](https://osv.dev). It checks the highest
 versions and the lowest ones the manifest accepts, since Home Assistant keeps an
 installed package that satisfies the manifest.
 
-- *to fix* fails the job: raise the lower bound in `manifest.json`.
+- *to fix* fails the job: raise the lower bound in `manifest.json`, and its
+  `version`, as the fix only reaches the users with a release.
 - *pinned by Home Assistant* is only reported: the integration cannot change it.
 
 A vulnerability assessed as harmless is ignored in `security.yml`:

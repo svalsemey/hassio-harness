@@ -19,6 +19,8 @@ OWNED: Final = ("README.md", "hacs.json", "requirements_test.txt")
 GUIDE: Final = "CONTRIBUTING.md"
 SPECIFIC: Final = "\n## Specific to this integration\n"
 MATRIX_VALUE: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) \}\}")
+# Values of a matrix when the integration leaves an input to its default.
+MATRIX_DEFAULT: Final = re.compile(r"\$\{\{ fromJSON\(.* \|\| '(.+)'\) \}\}")
 MATRIX_TEST: Final = re.compile(r"\$\{\{ matrix\.([\w-]+) == '([^']+)' \}\}")
 
 
@@ -111,7 +113,12 @@ def job_checks(folder: Path, name: str) -> Iterator[str]:
                 f"{job['name']} / {check}" for check in job_checks(ROOT, called)
             )
             continue
-        matrix = job.get("strategy", {}).get("matrix", {})
+        matrix = {
+            key: json.loads(default[1])
+            if (default := MATRIX_DEFAULT.fullmatch(str(values)))
+            else values
+            for key, values in job.get("strategy", {}).get("matrix", {}).items()
+        }
         optional = MATRIX_TEST.fullmatch(str(job.get("continue-on-error")))
         for values in (dict(zip(matrix, row)) for row in product(*matrix.values())):
             if optional is None or values[optional[1]] != optional[2]:
